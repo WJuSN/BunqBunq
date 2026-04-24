@@ -1,0 +1,172 @@
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+async function req<T>(
+  path: string,
+  options?: RequestInit,
+  isFormData = false,
+): Promise<T> {
+  const headers: Record<string, string> = isFormData
+    ? {}
+    : { "Content-Type": "application/json" };
+
+  const res = await fetch(`${BASE}${path}`, { ...options, headers: { ...headers, ...options?.headers } });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw { status: res.status, detail: err.detail ?? err };
+  }
+  return res.json();
+}
+
+// ── Night Outs ────────────────────────────────────────────────────────────────
+
+export type NightOut = {
+  id: string;
+  title: string;
+  organiser_id: string;
+  organiser_name: string;
+  status: string;
+  target_contribution_cents: number;
+  low_balance_threshold_cents: number;
+  min_join_balance_cents: number;
+  pool_balance_cents: number;
+  plan_json: Plan | null;
+  plan_version: number;
+  participants: Participant[];
+  created_at: string;
+};
+
+export type Plan = {
+  title: string;
+  city: string;
+  date: string | null;
+  estimated_total_per_person_cents: number;
+  events: PlanEvent[];
+  booking_links: string[];
+  highlights: string;
+};
+
+export type PlanEvent = {
+  order: number;
+  time: string;
+  venue_name: string;
+  venue_type: string;
+  address: string;
+  maps_url: string;
+  estimated_spend_pp_cents: number;
+  notes: string;
+};
+
+export type Participant = {
+  id: string;
+  user_id: string;
+  name: string;
+  email: string | null;
+  status: string;
+  bunq_me_url: string | null;
+  contributed_cents: number;
+  buffer_pct: number;
+  pending_buffer_cents: number;
+  preferences: Record<string, unknown> | null;
+};
+
+export type LedgerEntry = {
+  id: string;
+  entry_type: string;
+  amount_cents: number;
+  description: string;
+  participant_id: string | null;
+  created_at: string;
+};
+
+export type Receipt = {
+  id: string;
+  uploaded_by: string;
+  filename: string;
+  total_cents: number;
+  ocr_text: string | null;
+  line_items: { description: string; amount_cents: number }[] | null;
+  tagged_participants: string[] | null;
+  created_at: string;
+};
+
+export type Settlement = {
+  pool_balance_cents: number;
+  total_spent_cents: number;
+  surplus_cents: number;
+  per_person_refund_cents: number;
+  participants: {
+    participant_id: string;
+    name: string;
+    contributed_cents: number;
+    own_share_cents: number;
+    pending_buffer_cents: number;
+    refund_from_pool_cents: number;
+    net_cents: number;
+  }[];
+  line_items: { description: string; amount_cents: number; created_at: string }[];
+};
+
+export const api = {
+  nightOuts: {
+    list: () => req<NightOut[]>("/api/night-outs"),
+    get: (id: string) => req<NightOut>(`/api/night-outs/${id}`),
+    create: (body: unknown) =>
+      req<NightOut>("/api/night-outs", { method: "POST", body: JSON.stringify(body) }),
+    patch: (id: string, body: unknown) =>
+      req<NightOut>(`/api/night-outs/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    ledger: (id: string) => req<LedgerEntry[]>(`/api/night-outs/${id}/ledger`),
+    settlement: (id: string) => req<Settlement>(`/api/night-outs/${id}/settlement`),
+    spend: (id: string, body: unknown) =>
+      req<LedgerEntry>(`/api/night-outs/${id}/spend`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    topupNeeded: (id: string) =>
+      req<{ needs_topup: boolean }>(`/api/night-outs/${id}/topup-needed`),
+    generatePlan: (id: string, body: unknown) =>
+      req<{ plan: Plan; version: number }>(`/api/night-outs/${id}/plan`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    getPlan: (id: string) =>
+      req<{ plan: Plan | null; version: number }>(`/api/night-outs/${id}/plan`),
+  },
+  participants: {
+    list: (nightId: string) =>
+      req<Participant[]>(`/api/night-outs/${nightId}/participants`),
+    join: (nightId: string, body: unknown) =>
+      req<Participant>(`/api/night-outs/${nightId}/join`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    patch: (nightId: string, participantId: string, body: unknown) =>
+      req<Participant>(`/api/night-outs/${nightId}/participants/${participantId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    recheckBalance: (nightId: string, participantId: string) =>
+      req<{ balance_cents: number; status: string; bunq_me_url: string | null }>(
+        `/api/night-outs/${nightId}/participants/${participantId}/confirm-balance`,
+        { method: "POST" },
+      ),
+  },
+  receipts: {
+    list: (nightId: string) =>
+      req<Receipt[]>(`/api/night-outs/${nightId}/receipts`),
+    upload: (nightId: string, formData: FormData) =>
+      req<Receipt>(
+        `/api/night-outs/${nightId}/receipts`,
+        { method: "POST", body: formData },
+        true,
+      ),
+    tag: (nightId: string, receiptId: string, body: unknown) =>
+      req<Receipt>(`/api/night-outs/${nightId}/receipts/${receiptId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    parseAI: (nightId: string, receiptId: string) =>
+      req<unknown>(`/api/night-outs/${nightId}/receipts/${receiptId}/parse`, {
+        method: "POST",
+      }),
+  },
+};
