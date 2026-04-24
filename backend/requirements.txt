@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+pg8000
+pydantic
+pydantic-settings
+python-dotenv
+httpx
+anthropic
+python-multipart
+python-jose[cryptography]
+passlib[bcrypt]
+aiofiles
+boto3
