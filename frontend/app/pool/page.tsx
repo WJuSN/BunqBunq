@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2, Plus, ChevronLeft } from "lucide-react";
+import { Loader2, Plus, ChevronLeft, MapPin } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
 import { formatCents, formatDate } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
 import { cn } from "@/lib/utils";
 import { PageTransition } from "@/components/motion/page-transition";
 import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
+import { getJoinedEvents, type JoinedEvent } from "@/lib/joined-events";
 
 const STATUS_LABEL: Record<string, string> = {
   draft:            "draft",
@@ -42,9 +43,11 @@ function StatusBadge({ status }: { status: string }) {
 export default function PoolPage() {
   const [nights, setNights] = useState<NightOut[]>([]);
   const [loading, setLoading] = useState(true);
+  const [joinedEvents, setJoinedEvents] = useState<JoinedEvent[]>([]);
 
   useEffect(() => {
     api.nightOuts.list().then(setNights).finally(() => setLoading(false));
+    setJoinedEvents(getJoinedEvents());
   }, []);
 
   const active = nights.filter((n) => !["done", "draft"].includes(n.status));
@@ -74,8 +77,8 @@ export default function PoolPage() {
         <h1 className="text-[38px] font-black text-white leading-none tracking-[-0.5px]">Nights</h1>
       </div>
 
-      {/* Hero CTA */}
-      <div className="px-4 mb-4">
+      {/* Hero CTAs */}
+      <div className="px-4 mb-4 flex flex-col gap-3">
         <Link href="/create">
           <div
             className="rounded-2xl p-5 flex items-center justify-between active:opacity-80 transition-opacity"
@@ -90,6 +93,24 @@ export default function PoolPage() {
               style={{ backgroundColor: "#2CC263" }}
             >
               <Plus className="w-6 h-6 text-white" strokeWidth={2.5} />
+            </div>
+          </div>
+        </Link>
+
+        <Link href="/pool/join-map">
+          <div
+            className="rounded-2xl p-5 flex items-center justify-between active:opacity-80 transition-opacity"
+            style={{ background: "linear-gradient(135deg, #0D1F3C 0%, #071428 100%)", border: "1px solid #4A8FF530" }}
+          >
+            <div>
+              <p className="text-white font-bold text-[17px] mb-1">Join a Night Out</p>
+              <p className="text-[13px]" style={{ color: "#6AACF8" }}>Discover nearby · Pool in · Go out</p>
+            </div>
+            <div
+              className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: "#4A8FF5" }}
+            >
+              <MapPin className="w-6 h-6 text-white" strokeWidth={2.5} />
             </div>
           </div>
         </Link>
@@ -108,6 +129,27 @@ export default function PoolPage() {
             <div className="text-[44px] mb-3">🌙</div>
             <p className="text-[17px] font-semibold text-white mb-1">No nights yet</p>
             <p className="text-[13px] text-[#7A7A7A]">Create your first one above</p>
+          </div>
+        )}
+
+        {joinedEvents.length > 0 && (
+          <div className="mb-5">
+            <div className="flex items-center gap-2 mb-3">
+              <h2 className="text-white font-bold text-[17px]">Pooled In</h2>
+              <span
+                className="text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-widest"
+                style={{ background: "#2A1800", color: "#C8A84B", border: "1px solid #80600030" }}
+              >
+                Demo
+              </span>
+            </div>
+            <FadeList className="flex flex-col gap-3">
+              {joinedEvents.map((j) => (
+                <FadeItem key={j.id}>
+                  <JoinedEventCard event={j} />
+                </FadeItem>
+              ))}
+            </FadeList>
           </div>
         )}
 
@@ -139,6 +181,75 @@ export default function PoolPage() {
       </div>
     </div>
     </PageTransition>
+  );
+}
+
+function JoinedEventCard({ event: j }: { event: JoinedEvent }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="bg-[#1C1C1E] rounded-2xl px-4 py-4">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-0.5">
+            <p className="text-white font-bold text-[16px] leading-snug truncate">{j.title}</p>
+          </div>
+          <p className="text-[#7A7A7A] text-[13px] mt-0.5">by {j.organiser_name}</p>
+        </div>
+        <span
+          className="text-[10px] font-bold px-2.5 py-1 rounded-full flex-shrink-0"
+          style={{ background: "#1B4D35", color: "#2CC263" }}
+        >
+          joined
+        </span>
+      </div>
+
+      <div className="flex items-center gap-3 mb-3">
+        <div className="flex items-baseline gap-1">
+          <span className="text-white font-bold text-[15px] tabular-nums">
+            {formatCents(j.target_contribution_cents)}
+          </span>
+          <span className="text-[#7A7A7A] text-[12px]">contributed</span>
+        </div>
+        <span className="text-[#7A7A7A] text-[12px]">·</span>
+        <span className="text-[#7A7A7A] text-[12px]">{j.participant_count} people</span>
+        {j.plan_city && (
+          <>
+            <span className="text-[#7A7A7A] text-[12px]">·</span>
+            <span className="text-[#7A7A7A] text-[12px]">📍 {j.plan_city}</span>
+          </>
+        )}
+      </div>
+
+      {j.plan_date && (
+        <p className="text-[#555] text-[12px] mb-3">🗓 {j.plan_date}</p>
+      )}
+
+      {expanded && (
+        <div className="border-t border-[#2C2C2E] pt-3 mb-3">
+          {j.address && <p className="text-[#7A7A7A] text-[12px] mb-1.5">📍 {j.address}</p>}
+          {j.description && <p className="text-[#555] text-[12px] italic leading-relaxed mb-2">{j.description}</p>}
+          <div className="flex gap-2 mt-1">
+            <div className="flex-1 bg-[#2A2A2A] rounded-xl px-3 py-2 text-center">
+              <p className="text-[#7A7A7A] text-[10px] font-semibold uppercase tracking-wider mb-0.5">Pool balance</p>
+              <p className="text-white font-bold text-[14px] tabular-nums">{formatCents(j.pool_balance_cents)}</p>
+            </div>
+            <div className="flex-1 bg-[#1B4D35] rounded-xl px-3 py-2 text-center" style={{ border: "1px solid #2CC26325" }}>
+              <p className="text-[10px] font-semibold uppercase tracking-wider mb-0.5" style={{ color: "#66D490" }}>Your share</p>
+              <p className="font-bold text-[14px] tabular-nums" style={{ color: "#2CC263" }}>{formatCents(j.target_contribution_cents)}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <button
+        onClick={() => setExpanded((v) => !v)}
+        className="text-[13px] font-semibold"
+        style={{ color: "#4A8FF5", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+      >
+        {expanded ? "Hide details ↑" : "View details ↓"}
+      </button>
+    </div>
   );
 }
 

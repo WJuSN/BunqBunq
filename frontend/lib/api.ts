@@ -144,6 +144,20 @@ export type ChatMessage = {
   created_at: string;
 };
 
+export type NightOutDiscoverItem = {
+  id: string;
+  title: string;
+  organiser_name: string;
+  status: string;
+  target_contribution_cents: number;
+  pool_balance_cents: number;
+  participant_count: number;
+  bunq_me_tab_url: string | null;
+  plan_city: string | null;
+  plan_date: string | null;
+  created_at: string;
+};
+
 // ── Afterglow ─────────────────────────────────────────────────────────────────
 
 export type AfterglowCard = {
@@ -251,6 +265,7 @@ export const api = {
           throw { status: r.status, detail: err.detail ?? err };
         }
       }),
+    discover: () => req<NightOutDiscoverItem[]>("/api/night-outs/discover"),
   },
   participants: {
     list: (nightId: string) =>

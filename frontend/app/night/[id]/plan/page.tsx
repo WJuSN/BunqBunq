@@ -421,19 +421,6 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
           </p>
         </div>
 
-        {/* OSM map — shows geocoded venues with numbered pins and a route line */}
-        {plan && sortedEvents.length > 0 && (
-          <OsmMap
-            height={280}
-            pins={sortedEvents.map((e) => ({
-              order: e.order,
-              name: e.venue_name,
-              address: e.address,
-              type: e.venue_type,
-            }))}
-          />
-        )}
-
         {/* Plan loading */}
         {loading && (
           <div className="text-center py-8">
@@ -467,6 +454,19 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 </span>
               </div>
             </div>
+
+            {/* Route map — numbered stops matching the itinerary below */}
+            {sortedEvents.length > 0 && (
+              <OsmMap
+                height={200}
+                pins={sortedEvents.map((e, i) => ({
+                  order: i + 1,
+                  name: e.venue_name,
+                  address: e.address,
+                  type: e.venue_type,
+                }))}
+              />
+            )}
 
             {/* Itinerary with voting + per-event listen buttons */}
             {sortedEvents.length > 0 && (

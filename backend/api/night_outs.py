@@ -56,6 +56,57 @@ def list_night_outs(db: Session = Depends(get_db)):
     return db.query(models.NightOut).order_by(models.NightOut.created_at.desc()).all()
 
 
+@router.get("/discover", response_model=list[schemas.NightOutDiscoverItem])
+def discover_night_outs(db: Session = Depends(get_db)):
+    """Return public (collecting/planning/confirmed/live) night outs for map discovery."""
+    nights = (
+        db.query(models.NightOut)
+        .filter(
+            models.NightOut.status.in_([
+                models.NightOutStatus.COLLECTING,
+                models.NightOutStatus.PLANNING,
+                models.NightOutStatus.CONFIRMED,
+                models.NightOutStatus.LIVE,
+            ])
+        )
+        .order_by(models.NightOut.created_at.desc())
+        .all()
+    )
+
+    result = []
+    for night in nights:
+        plan = night.plan_json
+        plan_city = plan.get("city") if isinstance(plan, dict) else None
+        plan_date = plan.get("date") if isinstance(plan, dict) else None
+
+        active_count = sum(
+            1
+            for p in night.participants
+            if p.status not in (
+                models.ParticipantStatus.WITHDRAWN,
+                models.ParticipantStatus.BALANCE_BLOCKED,
+            )
+        )
+
+        result.append(
+            schemas.NightOutDiscoverItem(
+                id=night.id,
+                title=night.title,
+                organiser_name=night.organiser_name,
+                status=night.status,
+                target_contribution_cents=night.target_contribution_cents,
+                pool_balance_cents=night.pool_balance_cents,
+                participant_count=active_count,
+                bunq_me_tab_url=night.bunq_me_tab_url,
+                plan_city=plan_city,
+                plan_date=plan_date,
+                created_at=night.created_at,
+            )
+        )
+
+    return result
+
+
 @router.get("/{night_id}", response_model=schemas.NightOutRead)
 def get_night_out(night_id: str, db: Session = Depends(get_db)):
     night = db.get(models.NightOut, night_id)

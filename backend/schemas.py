@@ -46,6 +46,20 @@ class NightOutPatch(BaseModel):
     title: str | None = None
 
 
+class NightOutDiscoverItem(BaseModel):
+    id: str
+    title: str
+    organiser_name: str
+    status: str
+    target_contribution_cents: int
+    pool_balance_cents: int
+    participant_count: int
+    bunq_me_tab_url: str | None
+    plan_city: str | None
+    plan_date: str | None
+    created_at: datetime
+
+
 # ── Participant ───────────────────────────────────────────────────────────────
 
 class ParticipantJoin(BaseModel):
