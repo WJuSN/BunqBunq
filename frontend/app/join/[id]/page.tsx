@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
+import { getOrCreateUserId } from "@/lib/user";
 import { formatCents } from "@/lib/utils";
 import { t } from "@/lib/toast";
 import { PageTransition } from "@/components/motion/page-transition";
@@ -28,10 +29,16 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
 
   const [rsvp, setRsvp] = useState<"yes" | "maybe" | "no">("yes");
   const [selectedVibes, setSelectedVibes] = useState<string[]>(["dinner", "cocktails"]);
+  useEffect(() => {
+    getOrCreateUserId().then((id) =>
+      setForm((f) => ({ ...f, user_id: id }))
+    );
+  }, []);
+
   const [form, setForm] = useState({
     name: "",
     email: "",
-    user_id: `user_${Math.random().toString(36).slice(2, 8)}`,
+    user_id: "",
     bunq_monetary_account_id: "",
     location: "",
     dietary: "",

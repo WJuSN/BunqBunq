@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, X, Sparkles, Share2, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { api, type AfterglowCard, type AfterglowData } from "@/lib/api";
+import { getOrCreateUserId } from "@/lib/user";
 import { cn } from "@/lib/utils";
 
 // ── Types & helpers ────────────────────────────────────────────────────────────
@@ -23,14 +24,12 @@ function Landing({
   loading,
   onStart,
   onYearChange,
-  onUserIdChange,
 }: {
   year: number;
   userId: string;
   loading: boolean;
   onStart: () => void;
   onYearChange: (y: number) => void;
-  onUserIdChange: (u: string) => void;
 }) {
   return (
     <div
@@ -85,15 +84,15 @@ function Landing({
           </div>
         </div>
 
-        {/* Demo user note */}
+        {/* Bunq account identity */}
         <div className="mb-8">
-          <label className="text-[11px] font-semibold text-[#555] uppercase tracking-wider mb-2 block">Demo user</label>
-          <input
-            className="w-full bg-[#1a1a1a] rounded-xl px-4 py-3 text-[14px] text-white outline-none border border-[#2a2a2a] focus:border-[#a78bfa40]"
-            value={userId}
-            onChange={(e) => onUserIdChange(e.target.value)}
-            placeholder="user_id"
-          />
+          <label className="text-[11px] font-semibold text-[#555] uppercase tracking-wider mb-2 block">Account</label>
+          <div className="w-full bg-[#1a1a1a] rounded-xl px-4 py-3 flex items-center gap-3 border border-[#2a2a2a]">
+            <span className="text-[18px]">🐜</span>
+            <span className="text-[13px] font-mono" style={{ color: "#a78bfa" }}>
+              {userId || "loading…"}
+            </span>
+          </div>
         </div>
 
         <button
@@ -471,10 +470,14 @@ function StoryExperience({
 export default function AfterglowPage() {
   const [screen, setScreen] = useState<"landing" | "story">("landing");
   const [year, setYear] = useState(2025);
-  const [userId, setUserId] = useState("demo_arhan");
+  const [userId, setUserId] = useState("");
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<AfterglowData | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getOrCreateUserId().then(setUserId);
+  }, []);
 
   const load = async (privacyOverride?: Record<string, boolean>) => {
     setLoading(true);
@@ -511,7 +514,6 @@ export default function AfterglowPage() {
       loading={loading}
       onStart={() => load()}
       onYearChange={setYear}
-      onUserIdChange={setUserId}
     />
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api } from "@/lib/api";
+import { getOrCreateUserId } from "@/lib/user";
 import { t } from "@/lib/toast";
 import { PageTransition } from "@/components/motion/page-transition";
 import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
@@ -20,10 +21,16 @@ export default function CreatePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    getOrCreateUserId().then((id) =>
+      setForm((f) => ({ ...f, organiser_id: id }))
+    );
+  }, []);
+
   const [form, setForm] = useState({
     title: "",
     organiser_name: "",
-    organiser_id: `user_${Math.random().toString(36).slice(2, 8)}`,
+    organiser_id: "",
     target_contribution_cents: 7000,
     low_balance_threshold_cents: 5000,
     min_join_balance_cents: 5000,
