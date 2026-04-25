@@ -5,6 +5,9 @@ import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api, type Receipt } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
+import { t } from "@/lib/toast";
+import { PageTransition } from "@/components/motion/page-transition";
+import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 function ReceiptCard({
   receipt,
@@ -22,6 +25,9 @@ function ReceiptCard({
     try {
       await api.receipts.parseAI(nightId, receipt.id);
       onUpdate();
+      t.receiptParsed();
+    } catch {
+      t.receiptFailed();
     } finally {
       setParsing(false);
     }
@@ -80,6 +86,7 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadForm, setUploadForm] = useState({ uploaded_by: "", total_cents: "" });
+  const [fileName, setFileName] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => {
@@ -91,25 +98,37 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
   async function upload(e: React.FormEvent) {
     e.preventDefault();
     const file = fileRef.current?.files?.[0];
-    if (!file || !uploadForm.uploaded_by) return;
+    if (!uploadForm.uploaded_by) {
+      t.networkErr("Enter your name first.");
+      return;
+    }
+    if (!file) {
+      t.networkErr("Select a receipt image first.");
+      return;
+    }
 
     const formData = new FormData();
     formData.append("file", file);
     formData.append("uploaded_by", uploadForm.uploaded_by);
-    formData.append("total_cents", String(Math.round(Number(uploadForm.total_cents) * 100)));
+    formData.append("total_cents", String(Math.round(Number(uploadForm.total_cents || "0") * 100)));
 
     setUploading(true);
     try {
       await api.receipts.upload(id, formData);
       setUploadForm({ uploaded_by: "", total_cents: "" });
+      setFileName("");
       if (fileRef.current) fileRef.current.value = "";
       load();
+      t.receiptUploaded();
+    } catch {
+      t.networkErr("Upload failed. Check that the backend is running.");
     } finally {
       setUploading(false);
     }
   }
 
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white">
       <div className="h-11" />
       <header className="px-4 flex items-center justify-between h-12 mb-2">
@@ -158,13 +177,19 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
             </div>
             <div>
               <label className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider block mb-2">Receipt image</label>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*,.pdf"
-                required
-                className="text-[13px] text-[#7A7A7A] w-full"
-              />
+              <label
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-xl text-[13px] font-semibold cursor-pointer"
+                style={{ backgroundColor: "#2A2A2A", color: fileName ? "#ffffff" : "#7A7A7A", border: "1px dashed #3A3A3A" }}
+              >
+                📷 {fileName || "Tap to choose file"}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*,.pdf"
+                  className="hidden"
+                  onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
+                />
+              </label>
             </div>
             <button
               type="submit"
@@ -192,9 +217,13 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
         )}
 
         {/* Receipt list */}
+        <FadeList>
         {receipts.map((r) => (
-          <ReceiptCard key={r.id} receipt={r} nightId={id} onUpdate={load} />
+          <FadeItem key={r.id}>
+          <ReceiptCard receipt={r} nightId={id} onUpdate={load} />
+          </FadeItem>
         ))}
+        </FadeList>
 
         {receipts.length > 0 && (
           <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
@@ -206,5 +235,6 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }

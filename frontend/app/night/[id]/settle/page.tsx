@@ -6,6 +6,9 @@ import { Loader2, ChevronLeft } from "lucide-react";
 import { api, type Settlement } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
+import { t } from "@/lib/toast";
+import { PageTransition } from "@/components/motion/page-transition";
+import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 type ExecuteResult = {
   name: string;
@@ -32,19 +35,27 @@ export default function SettlePage({ params }: { params: Promise<{ id: string }>
   }, [id]);
 
   async function executeSettlement() {
+    t.settlementRunning();
     setExecuting(true);
     setError("");
     try {
       const res = await api.nightOuts.executeSettlement(id);
       setExecuted(res.results);
+      // Reload settlement data to reflect updated pool balance
+      const updated = await api.nightOuts.settlement(id);
+      setSettlement(updated);
+      const total = res.results.reduce((s: number, r: ExecuteResult) => s + (r.amount_cents ?? 0), 0);
+      t.settlementDone(`€${(total / 100).toFixed(2)}`);
     } catch {
       setError("Settlement execution failed.");
+      t.settlementFailed();
     } finally {
       setExecuting(false);
     }
   }
 
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white">
       <div className="h-11" />
       <header className="px-4 flex items-center justify-between h-12 mb-2">
@@ -112,12 +123,13 @@ export default function SettlePage({ params }: { params: Promise<{ id: string }>
             {settlement.participants.length > 0 && (
               <div className="bg-[#1C1C1E] rounded-2xl p-4">
                 <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Refunds</p>
+                <FadeList>
                 {settlement.participants.map((p, i) => {
                   const net = p.net_cents;
                   const positive = net > 0;
                   return (
+                    <FadeItem key={p.participant_id}>
                     <div
-                      key={p.participant_id}
                       className="flex items-center gap-3 py-3 border-b border-[#2C2C2E] last:border-0"
                     >
                       <WireAvatar letter={p.name[0]?.toUpperCase() ?? "?"} size={32} index={i} />
@@ -140,8 +152,10 @@ export default function SettlePage({ params }: { params: Promise<{ id: string }>
                         {formatCents(net)}
                       </span>
                     </div>
+                    </FadeItem>
                   );
                 })}
+                </FadeList>
               </div>
             )}
 
@@ -164,16 +178,24 @@ export default function SettlePage({ params }: { params: Promise<{ id: string }>
             {/* Refund CTA / success */}
             {executed ? (
               <div
-                className="rounded-2xl p-5 text-center"
+                className="rounded-2xl p-5"
                 style={{ background: "#0D1F3C", border: "1px solid #4A8FF530" }}
               >
-                <div className="text-[28px] mb-2">✅</div>
-                <p className="text-white font-bold text-[18px] mb-1">Payments sent!</p>
-                {executed.map((r, i) => (
-                  <p key={i} className="text-[12px] text-[#7A7A7A] mt-1">
-                    {r.name}: {r.status === "paid" ? `+${formatCents(r.amount_cents)} ✓` : r.status}
-                  </p>
-                ))}
+                <div className="text-[28px] mb-2 text-center">✅</div>
+                <p className="text-white font-bold text-[18px] mb-3 text-center">Settlement done!</p>
+                {executed.map((r, i) => {
+                  const icon = r.status === "paid" ? "✓" : r.status === "draft_pending" ? "⏳" : r.status === "no_refund" ? "—" : "✗";
+                  const color = r.status === "paid" ? "#2CC263" : r.status === "draft_pending" ? "#E07800" : r.status === "no_refund" ? "#7A7A7A" : "#E63946";
+                  return (
+                    <div key={i} className="flex justify-between items-center py-2 border-b border-[#1A3060] last:border-0 text-[12px]">
+                      <span className="text-[#A8C8FF]">{r.name}</span>
+                      <span className="font-bold tabular-nums" style={{ color }}>
+                        {r.amount_cents > 0 ? `+${formatCents(r.amount_cents)} ` : ""}{icon}
+                      </span>
+                    </div>
+                  );
+                })}
+                <p className="text-[11px] text-[#7A7A7A] mt-3 text-center">⏳ = draft payment pending approval in Bunq app</p>
               </div>
             ) : settlement.per_person_refund_cents > 0 ? (
               <div
@@ -213,5 +235,6 @@ export default function SettlePage({ params }: { params: Promise<{ id: string }>
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }

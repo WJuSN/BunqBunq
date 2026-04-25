@@ -4,22 +4,22 @@ overview: "A greenfield hackathon project: a Next.js + FastAPI mobile web app th
 todos:
   - id: scaffold-monorepo
     content: Scaffold frontend (Next.js + shadcn) and backend (FastAPI) with shared types and Docker Compose for Postgres + optional Qdrant
-    status: pending
+    status: done
   - id: bunq-integration
     content: "Implement Bunq sandbox: bunq.me links, webhooks, pool monetary account reconciliation, organiser payments, refund payouts; read participant monetary account balance for join eligibility"
-    status: pending
+    status: done
   - id: agent-orchestrator
     content: "Build FastAPI orchestrator: Anthropic tool-use, Maps MCP/internal tools, structured plan JSON, receipt/settlement pipeline"
-    status: pending
+    status: done
   - id: core-ui-flows
     content: "Implement mobile UI flows: create night, invite, preferences, plan confirm, pulse/withdraw, receipts, settlement summary, top-up prompts"
-    status: pending
+    status: done
   - id: aws-async
     content: "Wire AWS: S3 presigned uploads, SQS workers for webhooks and long agent runs, secrets config"
-    status: pending
+    status: partial
   - id: ledger-tests
     content: Implement pool ledger + per-user pending-buffer (non-pooled) math with unit tests and idempotent webhook handling
-    status: pending
+    status: partial
 isProject: false
 ---
 

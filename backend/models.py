@@ -67,6 +67,7 @@ class NightOut(Base):
 
     pool_balance_cents: Mapped[int] = mapped_column(Integer, default=0)
     bunq_pool_account_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    bunq_me_tab_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     plan_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     plan_version: Mapped[int] = mapped_column(Integer, default=0)
@@ -83,6 +84,12 @@ class NightOut(Base):
         back_populates="night_out", cascade="all, delete-orphan"
     )
     receipts: Mapped[list["Receipt"]] = relationship(
+        back_populates="night_out", cascade="all, delete-orphan"
+    )
+    reservations: Mapped[list["Reservation"]] = relationship(
+        back_populates="night_out", cascade="all, delete-orphan"
+    )
+    chat_messages: Mapped[list["ChatMessage"]] = relationship(
         back_populates="night_out", cascade="all, delete-orphan"
     )
 
@@ -138,6 +145,56 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     night_out: Mapped["NightOut"] = relationship(back_populates="ledger_entries")
+
+
+class ReservationStatus(str, PyEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class Reservation(Base):
+    __tablename__ = "reservations"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    night_out_id: Mapped[str] = mapped_column(ForeignKey("night_outs.id"))
+
+    event_order: Mapped[int] = mapped_column(Integer)
+    venue_name: Mapped[str] = mapped_column(String(200))
+    venue_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    status: Mapped[ReservationStatus] = mapped_column(
+        Enum(ReservationStatus), default=ReservationStatus.PENDING
+    )
+
+    confirmation_number: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    booking_method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    agent_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    booking_links: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+    party_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reservation_time: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    reservation_date: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    night_out: Mapped["NightOut"] = relationship(back_populates="reservations")
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    night_out_id: Mapped[str] = mapped_column(ForeignKey("night_outs.id"))
+    sender_name: Mapped[str] = mapped_column(String(200))
+    sender_type: Mapped[str] = mapped_column(String(20), default="user")  # "user" | "agent"
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    night_out: Mapped["NightOut"] = relationship(back_populates="chat_messages")
 
 
 class Receipt(Base):

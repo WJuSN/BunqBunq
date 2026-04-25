@@ -13,3 +13,6 @@ python-jose[cryptography]
 passlib[bcrypt]
 aiofiles
 boto3
+slowapi
+pytest
+pytest-asyncio

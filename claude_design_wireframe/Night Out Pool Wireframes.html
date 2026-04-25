@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1480" />
+  <title>Night Out Pool — Wireframes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Architects+Daughter&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <script type="text/babel" src="components/Wire.jsx"></script>
+  <script type="text/babel" src="flows/Flow1to2.jsx"></script>
+  <script type="text/babel" src="flows/Flow3to4.jsx"></script>
+  <script type="text/babel" src="flows/Flow5to6.jsx"></script>
+  <script type="text/babel" src="flows/Flow7to9.jsx"></script>
+  <script type="text/babel" src="flows/Flow10to11.jsx"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+      "vibe": "sketch",
+      "pov": "both",
+      "annotations": true,
+      "startTab": "1"
+    }/*EDITMODE-END*/;
+
+    const TABS = [
+      { id: "0", num: "i", name: "Overview" },
+      { id: "1", num: "1", name: "Create" },
+      { id: "2", num: "2", name: "Join" },
+      { id: "3", num: "3", name: "Planner" },
+      { id: "4", num: "4", name: "Reservations" },
+      { id: "5", num: "5", name: "Roll call" },
+      { id: "6", num: "6", name: "Pay & tag" },
+      { id: "7", num: "7", name: "Settle" },
+      { id: "8", num: "8", name: "Buffer" },
+      { id: "9", num: "9", name: "Join gate" },
+      { id: "10", num: "10", name: "History" },
+      { id: "11", num: "11", name: "Group chat" },
+    ];
+
+    const Overview = () => (
+      <div data-screen-label="00 Overview">
+        <div className="hero">
+          <h1>Night Out Pool — wireframe set</h1>
+          <p>
+            Mobile-first app where one organiser pools money from friends via Bunq, an AI orchestrator (planner / reservations / settlement / buffer agents) handles the night, and Bunq APIs move the money. This document is a low-fi exploration: eleven flows, three variations each, all in sketch.
+          </p>
+          <div className="hero-meta">
+            <span><b>Stack</b> · Next.js + FastAPI + Postgres + Anthropic tool-use</span>
+            <span><b>Money</b> · Bunq (bunq.me, Payment, Request)</span>
+            <span><b>Maps</b> · Google Places via server-side MCP</span>
+            <span><b>Storage</b> · S3 receipts + queue for agent jobs</span>
+          </div>
+        </div>
+
+        <Row>
+          {TABS.slice(1).map((t) => (
+            <div key={t.id} className="wire-box" style={{ width: 240, cursor: "pointer" }}
+                 onClick={() => window.__setTab(t.id)}>
+              <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                <span className="section-num" style={{ width: 32, height: 32, fontSize: 18 }}>{t.num}</span>
+                <div>
+                  <div style={{ fontFamily: "Architects Daughter", fontSize: 18 }}>{t.name}</div>
+                  <div className="muted">3 variations →</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </Row>
+
+        <div style={{ marginTop: 36 }}>
+          <SectionHeader num="∗" title="How to read these" subtitle="Each tab is one flow. Each tab has 3 phone mockups (A / B / C) exploring different solutions. Variations vary by interaction style, layout, or which agent fronts the experience. Toggle vibe, POV and annotations from the Tweaks panel (top-right toolbar)." />
+          <Row gap={20}>
+            <div className="wire-box" style={{ width: 280 }}>
+              <div style={{ fontFamily: "Architects Daughter", fontSize: 16 }}>POV badges</div>
+              <div className="muted" style={{ marginBottom: 6 }}>Top-right of each phone</div>
+              <div style={{ position: "relative", height: 36 }}>
+                <span className="pov-badge pov-organiser" style={{ position: "static", marginRight: 8 }}>Organiser</span>
+                <span className="pov-badge pov-joiner" style={{ position: "static" }}>Joiner</span>
+              </div>
+            </div>
+            <div className="wire-box" style={{ width: 280 }}>
+              <div style={{ fontFamily: "Architects Daughter", fontSize: 16 }}>Agent surfaces</div>
+              <div className="muted">All agents (planner, reservations, settlement, buffer) sit behind one orchestrator and surface as in-app chat or status cards.</div>
+            </div>
+            <div className="wire-box" style={{ width: 280 }}>
+              <div style={{ fontFamily: "Architects Daughter", fontSize: 16 }}>Money rails</div>
+              <div className="muted">bunq.me (collect) · Payment (spend) · Request (top-up). Buffer is held on the user's own account, not pooled.</div>
+            </div>
+          </Row>
+        </div>
+      </div>
+    );
+
+    const FLOW_RENDERERS = {
+      "0": Overview,
+      "1": Flow1, "2": Flow2, "3": Flow3, "4": Flow4,
+      "10": Flow10, "11": Flow11,
+      "5": Flow5, "6": Flow6, "7": Flow7, "8": Flow8, "9": Flow9,
+      "10": Flow10, "11": Flow11,
+    };
+
+    function App() {
+      const [tweaks, setTweak] = useTweaks(TWEAK_DEFAULTS);
+      const [tab, setTab] = useState(tweaks.startTab || "0");
+      window.__setTab = setTab;
+
+      // Apply body classes for vibe / POV / annotations
+      useEffect(() => {
+        document.body.classList.toggle("hi-fi", tweaks.vibe === "hi-fi");
+        document.body.classList.toggle("no-annot", !tweaks.annotations);
+        document.body.classList.remove("pov-organiser", "pov-joiner", "pov-both");
+        document.body.classList.add(`pov-${tweaks.pov || "both"}`);
+      }, [tweaks.vibe, tweaks.pov, tweaks.annotations]);
+
+      const Flow = FLOW_RENDERERS[tab] || Overview;
+      const tabMeta = TABS.find(t => t.id === tab);
+
+      return (
+        <div className="page" data-screen-label={`${tabMeta?.num || "?"} ${tabMeta?.name || ""}`}>
+          <h1 className="page-title">Night Out Pool — wireframes</h1>
+          <p className="page-sub">
+            Low-fi exploration of an AI-orchestrated, Bunq-powered group spending app. Eleven flows · three variations each. Pick a tab below; toggle vibe and POV via Tweaks.
+          </p>
+
+          <div className="tabs-rail" role="tablist">
+            {TABS.map((t) => (
+              <div key={t.id}
+                   role="tab"
+                   aria-selected={tab === t.id}
+                   className={`tab-pill ${tab === t.id ? "active" : ""}`}
+                   onClick={() => setTab(t.id)}>
+                <span className="tab-num">{t.num}</span>{t.name}
+              </div>
+            ))}
+          </div>
+
+          <Flow />
+
+          <TweaksPanel title="Tweaks">
+            <TweakSection label="Vibe">
+              <TweakRadio
+                label="Look"
+                value={tweaks.vibe}
+                onChange={(v) => setTweak("vibe", v)}
+                options={[
+                  { label: "Sketch", value: "sketch" },
+                  { label: "Hi-fi", value: "hi-fi" },
+                ]}
+              />
+              <TweakToggle
+                label="Annotations"
+                value={tweaks.annotations}
+                onChange={(v) => setTweak("annotations", v)}
+              />
+            </TweakSection>
+            <TweakSection label="Perspective">
+              <TweakRadio
+                label="POV"
+                value={tweaks.pov}
+                onChange={(v) => setTweak("pov", v)}
+                options={[
+                  { label: "Both", value: "both" },
+                  { label: "Org.", value: "organiser" },
+                  { label: "Join.", value: "joiner" },
+                ]}
+              />
+            </TweakSection>
+            <TweakSection label="Jump to flow">
+              <TweakSelect
+                label="Tab"
+                value={tab}
+                onChange={(v) => setTab(v)}
+                options={TABS.map(t => ({ label: `${t.num}. ${t.name}`, value: t.id }))}
+              />
+            </TweakSection>
+          </TweaksPanel>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>

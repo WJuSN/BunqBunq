@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api } from "@/lib/api";
+import { t } from "@/lib/toast";
+import { PageTransition } from "@/components/motion/page-transition";
+import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 const QUORUM_OPTIONS = [
   { label: "3/4", value: 0.75 },
@@ -41,14 +44,17 @@ export default function CreatePage() {
     setError("");
     try {
       const night = await api.nightOuts.create(form);
+      t.created(night.title);
       router.push(`/night/${night.id}`);
     } catch {
+      t.networkErr("Failed to create. Is the backend running?");
       setError("Failed to create. Is the backend running?");
       setLoading(false);
     }
   }
 
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white">
       <div className="h-11" />
       <header className="px-4 flex items-center justify-between h-12 mb-2">
@@ -61,7 +67,8 @@ export default function CreatePage() {
 
       <form onSubmit={submit} className="px-4 pb-8 flex flex-col gap-3">
         {/* Basics */}
-        <div className="bg-[#1C1C1E] rounded-2xl p-4">
+        <FadeList className="flex flex-col gap-3">
+        <FadeItem><div className="bg-[#1C1C1E] rounded-2xl p-4">
           <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-4">The basics</p>
 
           <label className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider block mb-2">
@@ -85,10 +92,9 @@ export default function CreatePage() {
             onChange={(e) => setField("organiser_name", e.target.value)}
             required
           />
-        </div>
+        </div></FadeItem>
 
-        {/* Pool rules */}
-        <div className="bg-[#1C1C1E] rounded-2xl p-4">
+        <FadeItem><div className="bg-[#1C1C1E] rounded-2xl p-4">
           <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-4">Pool rules</p>
 
           <div className="grid grid-cols-3 gap-3 mb-4">
@@ -135,27 +141,28 @@ export default function CreatePage() {
               );
             })}
           </div>
-        </div>
+        </div></FadeItem>
 
-        {/* Info */}
-        <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
+        <FadeItem><div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
           <p className="text-[13px] text-[#7A7A7A] leading-snug">
             We&apos;ll create a bunq.me link per friend and check their balance on join.
             Min balance gate ensures everyone can cover their share.
           </p>
-        </div>
+        </div></FadeItem>
 
-        {error && <p className="text-[13px]" style={{ color: "#E07800" }}>{error}</p>}
+        {error && <FadeItem><p className="text-[13px]" style={{ color: "#E07800" }}>{error}</p></FadeItem>}
 
-        <button
+        <FadeItem><button
           type="submit"
           disabled={loading}
           className="w-full py-[16px] rounded-2xl font-bold text-[16px] text-white disabled:opacity-40 active:scale-[0.97] transition-transform"
           style={{ backgroundColor: "#2CC263" }}
         >
           {loading ? <Loader2 className="animate-spin w-5 h-5 mx-auto" /> : "Create & share →"}
-        </button>
+        </button></FadeItem>
+        </FadeList>
       </form>
     </div>
+    </PageTransition>
   );
 }

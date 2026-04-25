@@ -1,14 +1,15 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from config import settings
 from database import get_db
-from services.bunq_client import bunq_client, sandbox_iban_for
+from services.bunq_client import bunq_client, sandbox_iban_for, confirm_funds
 from services import ledger_service
+from services import notification_service
 
 router = APIRouter(prefix="/api/night-outs", tags=["participants"])
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/api/night-outs", tags=["participants"])
 async def join_night_out(
     night_id: str,
     body: schemas.ParticipantJoin,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     night = db.get(models.NightOut, night_id)
@@ -38,6 +40,8 @@ async def join_night_out(
         return existing
 
     # ── Balance gate ──────────────────────────────────────────────────────────
+    # get_balance_cents() is used for display/storage only.
+    # confirm_funds() is the PSD2-compliant authoritative check (doesn't expose exact balance).
     balance_cents = await bunq_client.get_balance_cents(
         body.bunq_monetary_account_id or ""
     )
@@ -46,6 +50,9 @@ async def join_night_out(
     # If no account/IBAN provided, generate a deterministic sandbox IBAN for this participant.
     # This allows real Bunq sandbox settlement payments to a valid IBAN.
     account_or_iban = body.bunq_monetary_account_id or sandbox_iban_for(body.name)
+
+    # PSD2 Confirmation of Funds: authoritative gate — doesn't expose exact balance.
+    has_sufficient_funds = await confirm_funds(account_or_iban, min_balance)
 
     participant = models.Participant(
         night_out_id=night_id,
@@ -58,7 +65,7 @@ async def join_night_out(
         preferences=body.preferences,
     )
 
-    if balance_cents < min_balance:
+    if not has_sufficient_funds:
         participant.status = models.ParticipantStatus.BALANCE_BLOCKED
         db.add(participant)
         db.commit()
@@ -91,6 +98,22 @@ async def join_night_out(
     ledger_service.set_participant_buffer(db, participant, night)
 
     db.refresh(participant)
+
+    # Fire join notification to organiser (non-blocking)
+    organiser_email = next(
+        (p.email for p in night.participants if p.user_id == night.organiser_id),
+        None,
+    )
+    night_url = f"{settings.frontend_url}/night/{night_id}"
+    background_tasks.add_task(
+        notification_service.notify_participant_joined,
+        organiser_email,
+        night.organiser_name,
+        participant.name,
+        night.title,
+        night_url,
+    )
+
     return participant
 
 
@@ -169,7 +192,11 @@ async def recheck_balance(
     participant.bunq_balance_cents = balance
     participant.bunq_balance_checked_at = datetime.utcnow()
 
-    if balance >= night.min_join_balance_cents and participant.status == models.ParticipantStatus.BALANCE_BLOCKED:
+    # PSD2 Confirmation of Funds is authoritative; fall back to balance read if CoF fails open.
+    account_or_iban = participant.bunq_monetary_account_id or sandbox_iban_for(participant.name)
+    has_sufficient_funds = await confirm_funds(account_or_iban, night.min_join_balance_cents)
+
+    if has_sufficient_funds and participant.status == models.ParticipantStatus.BALANCE_BLOCKED:
         bunq_me_url = await bunq_client.create_bunq_me_link(
             description=f"Night out pool – {night.title} – {participant.name}",
             amount_cents=night.target_contribution_cents,

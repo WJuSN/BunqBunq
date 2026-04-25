@@ -29,6 +29,7 @@ export type NightOut = {
   low_balance_threshold_cents: number;
   min_join_balance_cents: number;
   pool_balance_cents: number;
+  bunq_me_tab_url: string | null;
   plan_json: Plan | null;
   plan_version: number;
   participants: Participant[];
@@ -41,7 +42,6 @@ export type Plan = {
   date: string | null;
   estimated_total_per_person_cents: number;
   events: PlanEvent[];
-  booking_links: string[];
   highlights: string;
 };
 
@@ -53,6 +53,8 @@ export type PlanEvent = {
   address: string;
   maps_url: string;
   estimated_spend_pp_cents: number;
+  website?: string | null;
+  phone?: string | null;
   notes: string;
 };
 
@@ -90,6 +92,32 @@ export type Receipt = {
   created_at: string;
 };
 
+export type Reservation = {
+  id: string;
+  night_out_id: string;
+  event_order: number;
+  venue_name: string;
+  venue_type: string | null;
+  address: string | null;
+  status: "pending" | "confirmed" | "failed" | "cancelled";
+  confirmation_number: string | null;
+  booking_method: string | null;
+  agent_message: string | null;
+  booking_links: {
+    opentable?: string;
+    thefork?: string;
+    google?: string;
+    maps?: string;
+    phone?: string;
+    website?: string;
+  } | null;
+  party_size: number | null;
+  reservation_time: string | null;
+  reservation_date: string | null;
+  notes: string | null;
+  created_at: string;
+};
+
 export type Settlement = {
   pool_balance_cents: number;
   total_spent_cents: number;
@@ -107,10 +135,20 @@ export type Settlement = {
   line_items: { description: string; amount_cents: number; created_at: string }[];
 };
 
+export type ChatMessage = {
+  id: string;
+  night_out_id: string;
+  sender_name: string;
+  sender_type: string;
+  content: string;
+  created_at: string;
+};
+
 export const api = {
   bunq: {
     status: () => req<{ credentials_configured: boolean; token_present: boolean; account_discovered: boolean; auth_url: string | null }>("/api/bunq/status"),
-    accounts: () => req<{ accounts: { user_id: number; account_id: number; iban: string | null; balance_cents: number; currency: string }[] }>("/api/bunq/accounts"),
+    accounts: () => req<{ accounts: { user_id: number; account_id: number; iban: string | null; balance_cents: number; currency: string; display_name: string }[] }>("/api/bunq/accounts"),
+    payments: (count = 20) => req<{ payments: { id: string; amount_cents: number; currency: string; description: string; type: string; created_at: string; counterparty_name: string; counterparty_iban: string | null }[] }>(`/api/bunq/payments?count=${count}`),
     sandboxTopup: (body: { night_id: string; participant_name: string; amount_cents: number }) =>
       req<{ status: string; payment_id: string; amount_cents: number; participant: string; pool_balance_cents: number }>(
         "/api/bunq/sandbox-topup",
@@ -145,6 +183,13 @@ export const api = {
       }),
     getPlan: (id: string) =>
       req<{ plan: Plan | null; version: number }>(`/api/night-outs/${id}/plan`),
+    delete: (id: string) =>
+      fetch(`${BASE}/api/night-outs/${id}`, { method: "DELETE" }).then(async r => {
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({ detail: r.statusText }));
+          throw { status: r.status, detail: err.detail ?? err };
+        }
+      }),
   },
   participants: {
     list: (nightId: string) =>
@@ -165,6 +210,22 @@ export const api = {
         { method: "POST" },
       ),
   },
+  reservations: {
+    list: (nightId: string) =>
+      req<Reservation[]>(`/api/night-outs/${nightId}/reservations`),
+    sync: (nightId: string) =>
+      req<Reservation[]>(`/api/night-outs/${nightId}/reservations/sync`, { method: "POST" }),
+    update: (nightId: string, resId: string, body: unknown) =>
+      req<Reservation>(`/api/night-outs/${nightId}/reservations/${resId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    generateMessage: (nightId: string, resId: string) =>
+      req<{ message: string; reservation: Reservation }>(
+        `/api/night-outs/${nightId}/reservations/${resId}/agent-message`,
+        { method: "POST" },
+      ),
+  },
   receipts: {
     list: (nightId: string) =>
       req<Receipt[]>(`/api/night-outs/${nightId}/receipts`),
@@ -182,6 +243,17 @@ export const api = {
     parseAI: (nightId: string, receiptId: string) =>
       req<unknown>(`/api/night-outs/${nightId}/receipts/${receiptId}/parse`, {
         method: "POST",
+      }),
+  },
+  chat: {
+    list: (nightId: string, sinceId?: string) =>
+      req<ChatMessage[]>(
+        `/api/night-outs/${nightId}/messages${sinceId ? `?since_id=${encodeURIComponent(sinceId)}` : ""}`,
+      ),
+    send: (nightId: string, body: { sender_name: string; content: string }) =>
+      req<ChatMessage>(`/api/night-outs/${nightId}/messages`, {
+        method: "POST",
+        body: JSON.stringify(body),
       }),
   },
 };

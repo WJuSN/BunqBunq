@@ -25,6 +25,7 @@ from services.bunq_client import (
     _get_token,
     _token_store,
     _bunq_context,
+    _persist_token_to_env,
     build_auth_url,
     exchange_code_for_token,
     discover_account,
@@ -101,6 +102,34 @@ def disconnect():
     return {"status": "disconnected"}
 
 
+@router.post("/sandbox-api-connect")
+async def sandbox_api_connect():
+    """
+    Sandbox only: bypass OAuth by using BUNQ_API_KEY directly to create a session.
+    This lets the demo work without needing the Bunq sandbox mobile app.
+    """
+    if settings.bunq_environment != "SANDBOX":
+        raise HTTPException(403, "Only available in SANDBOX mode")
+
+    api_key = settings.bunq_api_key
+    if not api_key:
+        raise HTTPException(400, "BUNQ_API_KEY not set in .env — run setup_bunq_sandbox.py first")
+
+    _token_store["organiser"] = api_key
+    _persist_token_to_env(api_key)
+
+    ctx = await discover_account(api_key)
+    if not ctx:
+        raise HTTPException(502, "Session created but account discovery failed — check backend logs")
+
+    return {
+        "status": "connected",
+        "user_id": ctx.get("user_id"),
+        "iban": ctx.get("iban"),
+        "balance_str": ctx.get("balance_str"),
+    }
+
+
 # ── New: account details & sandbox helpers ─────────────────────────────────────
 
 @router.get("/accounts")
@@ -127,6 +156,30 @@ async def get_accounts():
         return {"accounts": [dict(_bunq_context)]}
 
     return {"accounts": [], "message": "Account discovery failed — check logs"}
+
+
+@router.get("/payments")
+async def list_payments(count: int = 20):
+    """Return the most recent payments from the connected Bunq account."""
+    token = _get_token()
+    if not token:
+        return {"payments": [], "message": "Not connected"}
+    if not _bunq_context:
+        await discover_account(token)
+    payments = await bunq_client.list_payments(count=count)
+    return {"payments": payments}
+
+
+@router.post("/fund-sandbox")
+async def fund_sandbox(body: dict = Body(default={})):
+    """Sandbox only: send a real Bunq sandbox payment into our account."""
+    if settings.bunq_environment != "SANDBOX":
+        raise HTTPException(403, "Only available in SANDBOX mode")
+    amount = float(body.get("amount_euros", 500.0))
+    result = await bunq_client.fund_sandbox_account(amount_euros=amount)
+    if not result.get("ok"):
+        raise HTTPException(502, result.get("error", "Funding failed"))
+    return {"status": "funded", "amount_euros": amount, "balance_cents": result.get("balance_cents", 0)}
 
 
 @router.post("/sandbox-topup")

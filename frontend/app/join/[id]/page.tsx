@@ -5,6 +5,9 @@ import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
+import { t } from "@/lib/toast";
+import { PageTransition } from "@/components/motion/page-transition";
+import { SlideIn, PopIn, FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 const VIBES = ["dinner", "cocktails", "bar", "dancing", "club", "chill", "live music", "late"];
 
@@ -61,6 +64,17 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
           dietary: form.dietary,
         },
       });
+      // Sandbox: simulate payment so the dashboard reflects the contribution immediately
+      try {
+        await api.bunq.sandboxTopup({
+          night_id: id,
+          participant_name: participant.name,
+          amount_cents: night?.target_contribution_cents ?? 5000,
+        });
+      } catch {
+        // Best-effort — ignore if topup fails (real Bunq would use webhook)
+      }
+      t.joined(participant.name);
       setSuccess({
         bunq_me_url: participant.bunq_me_url ?? "",
         name: participant.name,
@@ -72,12 +86,16 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
         detail?: { message?: string; balance_cents?: number; required_cents?: number };
       };
       if (apiErr?.status === 402 && apiErr?.detail) {
+        const have = apiErr.detail.balance_cents !== undefined ? `€${((apiErr.detail.balance_cents ?? 0) / 100).toFixed(2)}` : "?";
+        const need = apiErr.detail.required_cents !== undefined ? `€${((apiErr.detail.required_cents ?? 0) / 100).toFixed(2)}` : "?";
+        t.balanceLow(have, need);
         setError({
           message: apiErr.detail.message ?? "Insufficient balance",
           balance_cents: apiErr.detail.balance_cents,
           required_cents: apiErr.detail.required_cents,
         });
       } else {
+        t.networkErr("Something went wrong. Try again.");
         setError({ message: "Something went wrong. Try again." });
       }
     } finally {
@@ -88,6 +106,7 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
   /* ── Success state ── */
   if (success) {
     return (
+      <SlideIn>
       <div className="flex flex-col bg-black min-h-full text-white">
         <div className="h-11" />
         <header className="px-4 flex items-center justify-between h-12 mb-2">
@@ -97,8 +116,8 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
         </header>
 
         <div className="px-4 pb-8 flex flex-col gap-3 items-center text-center">
-          <div className="text-[52px] mt-4 mb-2">🎉</div>
-          <p className="text-[26px] font-black text-white leading-tight">Welcome, {success.name}!</p>
+          <PopIn delay={0.1}><div className="text-[52px] mt-4 mb-2">🎉</div></PopIn>
+          <PopIn delay={0.2}><p className="text-[26px] font-black text-white leading-tight">Welcome, {success.name}!</p></PopIn>
           <p className="text-[13px] text-[#7A7A7A] mb-2">Pay your share to join the pool.</p>
 
           {success.bunq_me_url && (
@@ -140,11 +159,13 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
           </Link>
         </div>
       </div>
+      </SlideIn>
     );
   }
 
   /* ── Join form ── */
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white">
       <div className="h-11" />
       <header className="px-4 flex items-center justify-between h-12 mb-2">
@@ -315,5 +336,6 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
         </button>
       </form>
     </div>
+    </PageTransition>
   );
 }

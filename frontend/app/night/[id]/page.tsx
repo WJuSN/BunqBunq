@@ -1,11 +1,15 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, Copy, Check, ChevronLeft } from "lucide-react";
+import { Loader2, Copy, Check, ChevronLeft, Trash2 } from "lucide-react";
 import { api, type NightOut, type Participant } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
+import { t } from "@/lib/toast";
+import { PageTransition } from "@/components/motion/page-transition";
+import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 const PARTICIPANT_COLORS: Record<string, string> = {
   confirmed:      "#2CC26330",
@@ -49,6 +53,8 @@ function ParticipantRow({
     setBusy(true);
     await api.participants.patch(nightId, p.id, { status });
     onUpdate();
+    if (status === "confirmed") t.confirmed(p.name);
+    if (status === "withdrawn") t.withdrawn(p.name);
     setBusy(false);
   }
 
@@ -82,6 +88,7 @@ function ParticipantRow({
 
 export default function NightPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   const [night, setNight] = useState<NightOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -101,23 +108,46 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
 
   useEffect(() => { load(); }, [id]);
 
+  function inviteUrl() {
+    return night?.bunq_me_tab_url ?? `${window.location.origin}/join/${id}`;
+  }
+
   async function copyInvite() {
-    await navigator.clipboard.writeText(`${window.location.origin}/join/${id}`);
+    await navigator.clipboard.writeText(inviteUrl());
     setCopied(true);
+    t.copied();
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function deletePool() {
+    if (!window.confirm(`Delete "${night?.title}"? This cannot be undone.`)) return;
+    try {
+      await api.nightOuts.delete(id);
+      router.push("/pool");
+    } catch (e: unknown) {
+      const detail = (e as { detail?: string })?.detail ?? "Failed to delete pool";
+      alert(detail);
+    }
   }
 
   async function recordSpend(e: React.FormEvent) {
     e.preventDefault();
     if (!spendForm.amount) return;
     setSpendLoading(true);
-    await api.nightOuts.spend(id, {
-      amount_cents: Math.round(Number(spendForm.amount) * 100),
-      description: spendForm.description || "Pool spend",
-    });
-    setSpendForm({ amount: "", description: "" });
-    load();
-    setSpendLoading(false);
+    const desc = spendForm.description || "Pool spend";
+    try {
+      await api.nightOuts.spend(id, {
+        amount_cents: Math.round(Number(spendForm.amount) * 100),
+        description: desc,
+      });
+      setSpendForm({ amount: "", description: "" });
+      load();
+      t.spendRecorded(desc);
+    } catch {
+      t.networkErr();
+    } finally {
+      setSpendLoading(false);
+    }
   }
 
   if (loading) {
@@ -142,6 +172,7 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
   const confirmedCount = night.participants.filter((p) => p.status === "confirmed").length;
 
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white">
       <div className="h-11" />
       <header className="px-4 flex items-center gap-3 h-12 mb-2">
@@ -182,12 +213,13 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
         </div>
 
         {/* Quick nav */}
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-5 gap-2">
           {[
-            { href: `/night/${id}/plan`,     emoji: "🗺",  label: "Plan"     },
-            { href: `/night/${id}/receipts`, emoji: "🧾",  label: "Receipts" },
-            { href: `/night/${id}/settle`,   emoji: "💸",  label: "Settle"   },
-            { href: `/night/${id}/chat`,     emoji: "💬",  label: "Chat"     },
+            { href: `/night/${id}/plan`,         emoji: "🗺",  label: "Plan"    },
+            { href: `/night/${id}/reservations`, emoji: "📅",  label: "Reserve" },
+            { href: `/night/${id}/receipts`,     emoji: "🧾",  label: "Receipts"},
+            { href: `/night/${id}/settle`,       emoji: "💸",  label: "Settle"  },
+            { href: `/night/${id}/chat`,         emoji: "💬",  label: "Chat"    },
           ].map((item) => (
             <Link key={item.href} href={item.href}>
               <div className="bg-[#1C1C1E] rounded-2xl py-[14px] flex flex-col items-center gap-1 active:bg-[#252525] transition-colors">
@@ -215,19 +247,33 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
           {night.participants.length === 0 ? (
             <p className="text-[13px] text-[#7A7A7A]">No participants yet. Share the invite link!</p>
           ) : (
-            night.participants.map((p) => (
-              <ParticipantRow key={p.id} p={p} nightId={id} onUpdate={load} />
-            ))
+            <FadeList>
+            {night.participants.map((p) => (
+              <FadeItem key={p.id}>
+                <ParticipantRow p={p} nightId={id} onUpdate={load} />
+              </FadeItem>
+            ))}
+            </FadeList>
           )}
         </div>
 
         {/* Invite link */}
         <div className="bg-[#1C1C1E] rounded-2xl p-4">
-          <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Invite link</p>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider">Invite link</p>
+            {night.bunq_me_tab_url && (
+              <span
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                style={{ backgroundColor: "#2CC26320", color: "#2CC263" }}
+              >
+                bunq.me
+              </span>
+            )}
+          </div>
           <div className="flex gap-2">
             <input
               readOnly
-              value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${id}`}
+              value={night.bunq_me_tab_url ?? `${typeof window !== "undefined" ? window.location.origin : ""}/join/${id}`}
               className="wire-input flex-1 text-[12px]"
             />
             <button
@@ -241,6 +287,11 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
               )}
             </button>
           </div>
+          {night.bunq_me_tab_url && (
+            <p className="text-[11px] text-[#7A7A7A] mt-2">
+              Opens the bunq.me payment page — participants pay, then land on the join form.
+            </p>
+          )}
         </div>
 
         {/* Record spend */}
@@ -294,7 +345,18 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
             Pool drops below threshold → top-up prompt sent to all friends.
           </p>
         </div>
+
+        {/* Delete pool */}
+        <button
+          onClick={deletePool}
+          className="w-full py-[14px] rounded-2xl bg-[#1C1C1E] flex items-center justify-center gap-2 font-semibold text-[15px] mt-2"
+          style={{ color: "#E63946" }}
+        >
+          <Trash2 className="w-4 h-4" strokeWidth={2} />
+          Delete pool
+        </button>
       </div>
     </div>
+    </PageTransition>
   );
 }

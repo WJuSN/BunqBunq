@@ -1,12 +1,20 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from config import settings
 from database import Base, engine
-from api import night_outs, participants, agents, receipts, webhooks, bunq_oauth
+from api import night_outs, participants, agents, receipts, webhooks, bunq_oauth, reservations, chat, dev
 
 # Create tables on startup
 Base.metadata.create_all(bind=engine)
+
+# Add columns introduced after initial schema (idempotent)
+with engine.connect() as _conn:
+    _conn.execute(text(
+        "ALTER TABLE night_outs ADD COLUMN IF NOT EXISTS bunq_me_tab_url VARCHAR(500)"
+    ))
+    _conn.commit()
 
 app = FastAPI(
     title="Night Out Pool API",
@@ -25,9 +33,12 @@ app.add_middleware(
 app.include_router(night_outs.router)
 app.include_router(participants.router)
 app.include_router(agents.router)
+app.include_router(chat.router)
 app.include_router(receipts.router)
 app.include_router(webhooks.router)
 app.include_router(bunq_oauth.router)
+app.include_router(reservations.router)
+app.include_router(dev.router)
 
 
 @app.get("/health")

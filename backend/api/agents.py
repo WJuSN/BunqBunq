@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from config import settings
 from database import get_db
-from services import agent_service
+from services import agent_service, notification_service
 
 router = APIRouter(prefix="/api/night-outs", tags=["agents"])
 
@@ -14,6 +14,7 @@ router = APIRouter(prefix="/api/night-outs", tags=["agents"])
 async def generate_plan(
     night_id: str,
     body: schemas.PlanRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     if not settings.anthropic_api_key:
@@ -52,6 +53,17 @@ async def generate_plan(
     night.plan_version += 1
     night.status = models.NightOutStatus.AWAITING_CONFIRM
     db.commit()
+
+    # Notify all participants that the plan is ready
+    participant_list = [{"name": p.name, "email": p.email} for p in participants]
+    night_url = f"{settings.frontend_url}/night/{night_id}/plan"
+    background_tasks.add_task(
+        notification_service.notify_plan_ready,
+        participant_list,
+        night.title,
+        body.city,
+        night_url,
+    )
 
     return {"plan": plan, "version": night.plan_version}
 

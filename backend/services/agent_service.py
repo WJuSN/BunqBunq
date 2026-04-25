@@ -131,11 +131,15 @@ async def _run_agent_loop(
     client = get_client()
     conversation = list(messages)
 
+    # Wrap system prompt as a content block with prompt caching enabled.
+    # Repeated calls with the same system text hit the cache after the first call.
+    system_block = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
     for _ in range(max_iterations):
         create_kwargs: dict = {
             "model": "claude-sonnet-4-6",
             "max_tokens": 4096,
-            "system": system,
+            "system": system_block,
             "messages": conversation,
         }
         if tools:
@@ -207,10 +211,11 @@ async def generate_plan(
         '      "address": "string",\n'
         '      "maps_url": "string",\n'
         '      "estimated_spend_pp_cents": int,\n'
+        '      "website": "string or null (venue official website URL if known)",\n'
+        '      "phone": "string or null (venue phone number if known)",\n'
         '      "notes": "string"\n'
         "    }\n"
         "  ],\n"
-        '  "booking_links": ["string"],\n'
         '  "highlights": "string"\n'
         "}"
     )
@@ -247,8 +252,66 @@ async def generate_plan(
         "estimated_total_per_person_cents": budget_per_person_cents,
         "events": [],
         "highlights": raw,
-        "booking_links": [],
     }
+
+
+async def parse_receipt_with_vision(
+    image_bytes: bytes,
+    image_media_type: str,
+    participant_names: list[str],
+) -> dict:
+    """Parse a receipt image with Claude Vision and propose a fair split in one call."""
+    import base64
+
+    client = get_client()
+    # Clamp to Anthropic-supported image types
+    if image_media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+        image_media_type = "image/jpeg"
+
+    image_data = base64.standard_b64encode(image_bytes).decode("utf-8")
+    participants_str = ", ".join(participant_names) if participant_names else "all participants equally"
+
+    prompt = (
+        f"This is a receipt photo. Extract every line item and propose a fair equal split "
+        f"among these participants: {participants_str}.\n\n"
+        "Return ONLY valid JSON (no markdown fences) matching this schema exactly:\n"
+        '{"line_items": [{"description": "string", "amount_cents": <integer cents>}], '
+        '"splits": {"<name>": <integer cents>}, "total_cents": <integer cents>}'
+    )
+
+    resp = await client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=1024,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": image_media_type,
+                            "data": image_data,
+                        },
+                    },
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ],
+    )
+
+    raw = resp.content[0].text if resp.content else ""
+    log.info("Claude Vision receipt response: %s", raw[:200])
+
+    import re
+    match = re.search(r"\{.*\}", raw, re.DOTALL)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    return {"line_items": [], "splits": {}, "total_cents": 0, "raw": raw}
 
 
 async def parse_receipt_with_agent(ocr_text: str, participant_names: list[str]) -> dict:
@@ -280,6 +343,75 @@ async def parse_receipt_with_agent(ocr_text: str, participant_names: list[str]) 
             pass
 
     return {"line_items": [], "splits": {}, "total_cents": 0, "raw": raw}
+
+
+async def chat_reply(night, user_message: str, sender_name: str) -> str:
+    """Generate a concise AI reply in the context of the night out group chat."""
+    plan_summary = ""
+    if night.plan_json:
+        plan = night.plan_json
+        venues = [e.get("venue_name", "") for e in plan.get("events", [])]
+        plan_summary = f"Plan: {', '.join(venues)} in {plan.get('city', '')}"
+
+    active_names = [
+        p.name for p in night.participants
+        if p.status not in ("withdrawn", "balance_blocked")
+    ]
+
+    system = (
+        "You are the Night Out AI assistant embedded in a group chat for a night out planning app. "
+        "Be helpful, friendly, and concise (max 2 sentences). "
+        "You know about the night's plan, pool balance, and participants. "
+        "If asked about payments or money, refer to the pool balance. "
+        "Don't repeat the user's question."
+    )
+    context = (
+        f"Night: {night.title} | Status: {night.status} | "
+        f"Pool: €{night.pool_balance_cents / 100:.2f} | "
+        f"People: {', '.join(active_names) or 'none yet'}"
+        + (f" | {plan_summary}" if plan_summary else "")
+    )
+    user_msg = f"[{context}]\n{sender_name}: {user_message}"
+
+    return await _run_agent_loop(
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+        tools=[],
+        max_iterations=1,
+    )
+
+
+async def generate_reservation_request(
+    venue_name: str,
+    venue_type: str,
+    address: str,
+    party_size: int,
+    date: str,
+    time: str,
+    organiser_name: str,
+) -> str:
+    """Draft a polite reservation request message for a venue."""
+    system = (
+        "You are a helpful assistant that composes polite, professional reservation "
+        "request messages. Write a concise message (3-4 sentences) suitable for email "
+        "or phone that requests a table/booking. Be friendly, include party size, "
+        "preferred time, and the organiser's name. Return ONLY the message text — "
+        "no subject line, no extra formatting."
+    )
+    user_msg = (
+        f"Venue: {venue_name} ({venue_type})\n"
+        f"Address: {address}\n"
+        f"Party size: {party_size} people\n"
+        f"Date: {date}\n"
+        f"Preferred time: {time}\n"
+        f"Organiser name: {organiser_name}\n"
+    )
+    return await _run_agent_loop(
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+        tools=[],
+        max_iterations=1,
+    )
 
 
 async def compute_buffer_pct(user_id: str, historical_spend: list[dict]) -> float:

@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { currentUser } from "@/lib/mock-data";
+import { api } from "@/lib/api";
 
 const MENU_ITEMS = [
   { id: "subscriptions", label: "Subscriptions",  description: "bunq Pro",      emoji: "⭐", bg: "#1A1A2E" },
@@ -12,11 +14,27 @@ const MENU_ITEMS = [
 ];
 
 export default function ProfileScreen() {
+  const router = useRouter();
+  const [displayName, setDisplayName] = useState("bunq User");
+  const [iban, setIban] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.bunq.accounts()
+      .then(d => {
+        const acc = d.accounts[0];
+        if (acc) {
+          if (acc.display_name) setDisplayName(acc.display_name);
+          if (acc.iban) setIban(acc.iban);
+        }
+      })
+      .catch(() => null);
+  }, []);
+
   return (
     <div className="flex flex-col bg-black min-h-full text-white pb-6">
       <div className="h-11" />
       <header className="px-4 flex items-center justify-between h-12 mb-2">
-        <button className="w-8 h-8 flex items-center justify-center">
+        <button className="w-8 h-8 flex items-center justify-center" onClick={() => router.back()}>
           <ChevronLeft className="w-6 h-6 text-white" strokeWidth={2} />
         </button>
         <h1 className="text-[17px] font-semibold">Profile</h1>
@@ -36,8 +54,10 @@ export default function ProfileScreen() {
               🐜
             </div>
             <div>
-              <p className="text-white font-bold text-[20px] leading-snug">{currentUser.displayName}</p>
-              <p className="text-[13px] mt-0.5" style={{ color: "#66D490" }}>{currentUser.email}</p>
+              <p className="text-white font-bold text-[20px] leading-snug">{displayName}</p>
+              {iban && (
+                <p className="font-mono text-[11px] mt-0.5 tracking-wide" style={{ color: "#66D490" }}>{iban}</p>
+              )}
             </div>
           </div>
           <div
@@ -46,7 +66,7 @@ export default function ProfileScreen() {
           >
             <div>
               <p className="text-[12px] font-medium" style={{ color: "#66D490" }}>Current plan</p>
-              <p className="text-white font-bold text-[16px]">{currentUser.plan}</p>
+              <p className="text-white font-bold text-[16px]">bunq Pro</p>
             </div>
             <button className="rounded-xl px-4 py-2" style={{ backgroundColor: "#2CC263" }}>
               <span className="text-white font-bold text-[13px]">Upgrade</span>

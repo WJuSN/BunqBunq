@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { WireBox, Pill, WireBtn, WireTopBar, WireHr, KV, WireInput } from "@/components/ui/wire";
 import { formatCents } from "@/lib/utils";
+import { api, type NightOut } from "@/lib/api";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -38,6 +39,7 @@ function BunqPageInner() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<BunqStatus | null>(null);
   const [accounts, setAccounts] = useState<AccountContext[]>([]);
+  const [nightOuts, setNightOuts] = useState<NightOut[]>([]);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -45,6 +47,13 @@ function BunqPageInner() {
   const [topup, setTopup] = useState({ night_id: "", participant_name: "", amount_cents: 5000 });
   const [topupResult, setTopupResult] = useState<string | null>(null);
   const [toppingUp, setToppingUp] = useState(false);
+  const [sandboxConnecting, setSandboxConnecting] = useState(false);
+  const [sandboxConnectResult, setSandboxConnectResult] = useState<string | null>(null);
+  const [funding, setFunding] = useState(false);
+  const [fundAmount, setFundAmount] = useState(50);
+  const [fundResult, setFundResult] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [resetResult, setResetResult] = useState<string | null>(null);
 
   const connected = searchParams.get("bunq_connected");
   const bunqError = searchParams.get("bunq_error");
@@ -76,6 +85,26 @@ function BunqPageInner() {
     setTesting(false);
   }
 
+  async function sandboxApiConnect() {
+    setSandboxConnecting(true);
+    setSandboxConnectResult(null);
+    try {
+      const r = await fetch(`${API}/api/bunq/sandbox-api-connect`, { method: "POST" });
+      const d = await r.json();
+      if (r.ok) {
+        setSandboxConnectResult(`Connected — IBAN: ${d.iban ?? "n/a"}`);
+        await loadStatus();
+        await loadAccounts();
+      } else {
+        setSandboxConnectResult(`Failed: ${d.detail ?? "Unknown error"}`);
+      }
+    } catch {
+      setSandboxConnectResult("Network error");
+    } finally {
+      setSandboxConnecting(false);
+    }
+  }
+
   async function doTopup() {
     setToppingUp(true);
     setTopupResult(null);
@@ -99,10 +128,56 @@ function BunqPageInner() {
     }
   }
 
+  async function doFundAccount() {
+    setFunding(true);
+    setFundResult(null);
+    try {
+      const r = await fetch(`${API}/api/bunq/fund-sandbox`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount_euros: fundAmount }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setFundResult(`Funded! New balance: €${(d.balance_cents / 100).toFixed(2)}`);
+        await loadAccounts();
+      } else {
+        setFundResult(`Failed: ${d.detail ?? "Unknown error"}`);
+      }
+    } catch {
+      setFundResult("Network error");
+    } finally {
+      setFunding(false);
+    }
+  }
+
+  async function doReset() {
+    if (!confirm("This will delete ALL night outs, participants, and ledger entries and clear the Bunq session. Continue?")) return;
+    setResetting(true);
+    setResetResult(null);
+    try {
+      const r = await fetch(`${API}/api/dev/reset`, { method: "POST" });
+      const d = await r.json();
+      if (r.ok) {
+        setResetResult(`Reset complete — ${d.night_outs_deleted} night out(s) deleted, Bunq state cleared.`);
+        setAccounts([]);
+        setNightOuts([]);
+        await loadStatus();
+      } else {
+        setResetResult(`Failed: ${d.detail ?? "Unknown error"}`);
+      }
+    } catch {
+      setResetResult("Network error");
+    } finally {
+      setResetting(false);
+    }
+  }
+
   useEffect(() => {
     loadStatus();
     loadAuthUrl();
     loadAccounts();
+    api.nightOuts.list().then(setNightOuts).catch(() => null);
   }, []);
 
   // Auto-refresh accounts after successful OAuth
@@ -186,8 +261,8 @@ function BunqPageInner() {
                   <code style={{ fontSize: 10, color: "var(--accent-2)" }}>{acc.iban}</code>
                 } />
               )}
-              <KV label="Balance" value={
-                <span className="eur" style={{ color: "var(--accent-2)", fontWeight: 700 }}>
+              <KV label="Bunq balance" value={
+                <span className="eur" style={{ color: acc.balance_cents > 0 ? "var(--accent-2)" : "var(--ink-2)", fontWeight: 700 }}>
                   {acc.balance_cents != null
                     ? formatCents(acc.balance_cents)
                     : `${acc.currency} ${acc.balance_str}`}
@@ -197,10 +272,69 @@ function BunqPageInner() {
           ))}
           <WireHr />
           <p className="muted" style={{ fontSize: 11 }}>
-            Settlement payments will use this account as the pool source.
+            Bunq account balance reflects only <strong>real received payments</strong>.
+            In sandbox mode, participant payments are simulated via the sandbox top-up below and credited to the app ledger only — the Bunq account balance stays €0 until a real sandbox payment arrives.
           </p>
         </WireBox>
       )}
+
+      {/* Fund the sandbox Bunq account with a real payment */}
+      {status?.account_discovered && (
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 8 }}>FUND BUNQ ACCOUNT</div>
+          <p className="muted" style={{ marginBottom: 10 }}>
+            Creates a fresh sandbox payer, sets up their installation, and sends a real
+            Bunq sandbox payment to your account. Takes ~10 seconds. The payment then
+            appears in your transaction history on the bank account screen.
+          </p>
+          <div style={{ marginBottom: 8 }}>
+            <WireInput
+              label="AMOUNT (€)"
+              type="number"
+              value={String(fundAmount)}
+              onChange={(e) => setFundAmount(Number(e.target.value))}
+              placeholder="50"
+            />
+          </div>
+          <WireBtn teal small onClick={doFundAccount} disabled={funding}>
+            {funding
+              ? <><Loader2 className="animate-spin" style={{ width: 12, height: 12, display: "inline", marginRight: 6 }} />Creating payer & sending payment…</>
+              : `Send €${fundAmount} from sandbox payer →`}
+          </WireBtn>
+          {fundResult && (
+            <p style={{ marginTop: 8, fontSize: 12, color: fundResult.startsWith("Funded") ? "var(--accent-2)" : "var(--accent)" }}>
+              {fundResult}
+            </p>
+          )}
+        </WireBox>
+      )}
+
+      {/* Pool ledger balance — separate from Bunq account */}
+      {nightOuts.length > 0 && (() => {
+        const activeNights = nightOuts.filter(n => ["collecting", "planning", "confirmed", "active"].includes(n.status));
+        const totalPool = activeNights.reduce((s, n) => s + n.pool_balance_cents, 0);
+        if (activeNights.length === 0) return null;
+        return (
+          <WireBox>
+            <div className="tiny" style={{ marginBottom: 10 }}>APP POOL LEDGER</div>
+            <p className="muted" style={{ marginBottom: 8, fontSize: 11 }}>
+              Funds collected via sandbox top-up live here — tracked in the app database, separate from the Bunq account.
+            </p>
+            <KV label="Total pool (all nights)" value={
+              <span className="eur" style={{ color: totalPool > 0 ? "var(--accent-2)" : "var(--ink-2)", fontWeight: 700 }}>
+                {formatCents(totalPool)}
+              </span>
+            } />
+            {activeNights.map(n => (
+              <KV key={n.id} label={n.title} value={
+                <Link href={`/night/${n.id}`} style={{ color: "var(--accent-2)", fontSize: 12 }}>
+                  {formatCents(n.pool_balance_cents)} →
+                </Link>
+              } />
+            ))}
+          </WireBox>
+        );
+      })()}
 
       {/* Reload accounts */}
       {status?.token_present && accounts.length === 0 && (
@@ -256,6 +390,21 @@ function BunqPageInner() {
         <p className="muted" style={{ marginTop: 8, textAlign: "center" }}>
           Sandbox only — no real money involved
         </p>
+        <WireHr />
+        <div className="tiny" style={{ marginBottom: 8, marginTop: 4 }}>SANDBOX SHORTCUT (NO APP NEEDED)</div>
+        <p className="muted" style={{ marginBottom: 10 }}>
+          Skip the mobile app — connect directly using your sandbox API key.
+        </p>
+        <WireBtn teal full onClick={sandboxApiConnect} disabled={sandboxConnecting}>
+          {sandboxConnecting
+            ? <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />
+            : "Connect via Sandbox API Key →"}
+        </WireBtn>
+        {sandboxConnectResult && (
+          <p style={{ marginTop: 8, fontSize: 12, color: sandboxConnectResult.startsWith("Connected") ? "var(--accent-2)" : "var(--accent)" }}>
+            {sandboxConnectResult}
+          </p>
+        )}
       </WireBox>
 
       {/* Sandbox top-up */}
@@ -307,6 +456,29 @@ function BunqPageInner() {
           3. Organiser pays venues from the pool balance.{"\n"}
           4. At end of night, surplus is refunded via real Bunq sandbox payments.
         </p>
+      </WireBox>
+
+      {/* Dev tools */}
+      <WireBox warn>
+        <div className="tiny" style={{ marginBottom: 8 }}>DEV TOOLS — SANDBOX ONLY</div>
+        <p className="muted" style={{ marginBottom: 10 }}>
+          Wipes all night outs, participants, ledger entries, and clears the Bunq session so you can test from a clean state.
+        </p>
+        <WireBtn
+          small
+          onClick={doReset}
+          disabled={resetting}
+          style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+        >
+          {resetting
+            ? <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+            : "Reset all data →"}
+        </WireBtn>
+        {resetResult && (
+          <p style={{ marginTop: 8, fontSize: 12, color: resetResult.startsWith("Reset") ? "var(--accent-2)" : "var(--accent)" }}>
+            {resetResult}
+          </p>
+        )}
       </WireBox>
     </div>
   );

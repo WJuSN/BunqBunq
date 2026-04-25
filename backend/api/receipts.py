@@ -41,27 +41,6 @@ def _get_s3_client():
         return None
 
 
-def _ocr_with_textract(content: bytes) -> str | None:
-    """Extract text from image bytes using AWS Textract DetectDocumentText."""
-    if not settings.aws_s3_enabled:
-        return None
-    try:
-        import boto3
-        textract = boto3.client("textract", **_aws_kwargs())
-        resp = textract.detect_document_text(Document={"Bytes": content})
-        lines = [
-            b["Text"]
-            for b in resp.get("Blocks", [])
-            if b.get("BlockType") == "LINE"
-        ]
-        if lines:
-            log.info("Textract extracted %d lines from receipt image", len(lines))
-            return "\n".join(lines)
-        return None
-    except Exception as exc:
-        log.warning("Textract OCR failed: %s", exc)
-        return None
-
 
 @router.post("/{night_id}/receipts", response_model=schemas.ReceiptRead, status_code=201)
 async def upload_receipt(
@@ -104,7 +83,7 @@ async def upload_receipt(
             f.write(content)
         log.info("Saved receipt locally: %s", file_path)
 
-    # For text files use content directly; for images try Textract then fall back to mock
+    # For plain-text files decode immediately; for images defer to Claude Vision at /parse time
     content_type = file.content_type or ""
     if content_type.startswith("text/") or (file.filename or "").endswith(".txt"):
         try:
@@ -112,18 +91,7 @@ async def upload_receipt(
         except Exception:
             ocr_text = content.decode("latin-1", errors="replace")
     else:
-        ocr_text = _ocr_with_textract(content) or (
-            f"Receipt: {file.filename}\n"
-            "--------------------------------\n"
-            "2x Draft beer          €8.00\n"
-            "1x Cocktail            €12.00\n"
-            "3x Soft drink          €9.00\n"
-            "1x Bar snacks          €6.00\n"
-            "--------------------------------\n"
-            "SUBTOTAL               €35.00\n"
-            "Service charge (10%)    €3.50\n"
-            "TOTAL                  €38.50\n"
-        )
+        ocr_text = None  # Claude Vision will extract this when /parse is called
 
     receipt = models.Receipt(
         night_out_id=night_id,
@@ -189,10 +157,38 @@ async def parse_receipt_ai(
     night = db.get(models.NightOut, night_id)
     participants = [p.name for p in night.participants if p.status != "withdrawn"]
 
-    result = await agent_service.parse_receipt_with_agent(
-        ocr_text=receipt.ocr_text or "",
-        participant_names=participants,
+    # Prefer Claude Vision for local image files; fall back to text-based agent
+    file_path = receipt.file_path or ""
+    is_local_image = (
+        file_path
+        and not file_path.startswith("s3://")
+        and Path(file_path).exists()
+        and not file_path.endswith(".txt")
     )
+
+    if is_local_image:
+        suffix = Path(file_path).suffix.lower()
+        media_type_map = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".gif": "image/gif",
+            ".webp": "image/webp",
+        }
+        media_type = media_type_map.get(suffix, "image/jpeg")
+        image_bytes = Path(file_path).read_bytes()
+        result = await agent_service.parse_receipt_with_vision(
+            image_bytes=image_bytes,
+            image_media_type=media_type,
+            participant_names=participants,
+        )
+        log.info("Used Claude Vision for receipt %s", receipt_id)
+    else:
+        result = await agent_service.parse_receipt_with_agent(
+            ocr_text=receipt.ocr_text or "",
+            participant_names=participants,
+        )
+        log.info("Used text agent for receipt %s", receipt_id)
 
     receipt.line_items = result.get("line_items", [])
     db.commit()

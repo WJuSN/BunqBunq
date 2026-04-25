@@ -32,6 +32,7 @@ class NightOutRead(BaseModel):
     min_join_balance_cents: int
     confirmation_quorum: float
     pool_balance_cents: int
+    bunq_me_tab_url: str | None
     plan_json: Any | None
     plan_version: int
     date_window_start: datetime | None
@@ -108,6 +109,56 @@ class ReceiptTag(BaseModel):
     line_items: list[dict[str, Any]]
     tagged_participants: list[str]
     total_cents: int
+
+
+# ── Chat ──────────────────────────────────────────────────────────────────────
+
+class ChatMessageRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    night_out_id: str
+    sender_name: str
+    sender_type: str
+    content: str
+    created_at: datetime
+
+
+class ChatMessageCreate(BaseModel):
+    sender_name: str
+    content: str
+
+
+# ── Reservation ───────────────────────────────────────────────────────────────
+
+class ReservationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    night_out_id: str
+    event_order: int
+    venue_name: str
+    venue_type: str | None
+    address: str | None
+    status: str
+    confirmation_number: str | None
+    booking_method: str | None
+    agent_message: str | None
+    booking_links: Any | None
+    party_size: int | None
+    reservation_time: str | None
+    reservation_date: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class ReservationPatch(BaseModel):
+    status: str | None = None
+    confirmation_number: str | None = None
+    booking_method: str | None = None
+    party_size: int | None = None
+    reservation_date: str | None = None
+    notes: str | None = None
 
 
 # ── Agent ─────────────────────────────────────────────────────────────────────

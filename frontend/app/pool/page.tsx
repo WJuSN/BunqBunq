@@ -7,6 +7,8 @@ import { api, type NightOut } from "@/lib/api";
 import { formatCents, formatDate } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
 import { cn } from "@/lib/utils";
+import { PageTransition } from "@/components/motion/page-transition";
+import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 const STATUS_LABEL: Record<string, string> = {
   draft:            "draft",
@@ -49,6 +51,7 @@ export default function PoolPage() {
   const past   = nights.filter((n) => n.status === "done");
 
   return (
+    <PageTransition>
     <div className="flex flex-col bg-black min-h-full text-white pb-6">
       <div className="h-11" />
 
@@ -111,22 +114,31 @@ export default function PoolPage() {
         {active.length > 0 && (
           <div className="mb-5">
             <h2 className="text-white font-bold text-[17px] mb-3">Active</h2>
-            <div className="flex flex-col gap-3">
-              {active.map((n) => <NightCard key={n.id} night={n} />)}
-            </div>
+            <FadeList className="flex flex-col gap-3">
+              {active.map((n) => (
+                <FadeItem key={n.id}>
+                  <NightCard night={n} />
+                </FadeItem>
+              ))}
+            </FadeList>
           </div>
         )}
 
         {past.length > 0 && (
           <div>
             <h2 className="text-white font-bold text-[17px] mb-3">Past</h2>
-            <div className="flex flex-col gap-3">
-              {past.map((n) => <NightCard key={n.id} night={n} past />)}
-            </div>
+            <FadeList className="flex flex-col gap-3">
+              {past.map((n) => (
+                <FadeItem key={n.id}>
+                  <NightCard night={n} past />
+                </FadeItem>
+              ))}
+            </FadeList>
           </div>
         )}
       </div>
     </div>
+    </PageTransition>
   );
 }
 
