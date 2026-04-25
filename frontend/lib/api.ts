@@ -336,6 +336,13 @@ export const api = {
         method: "POST",
       }),
   },
+  meme: {
+    suggest: (event_type: string, context: Record<string, string> = {}) =>
+      req<{ gif_url: string; title: string; query: string; event_type: string }>(
+        "/api/meme/suggest",
+        { method: "POST", body: JSON.stringify({ event_type, context }) },
+      ),
+  },
   chat: {
     list: (nightId: string, sinceId?: string) =>
       req<ChatMessage[]>(

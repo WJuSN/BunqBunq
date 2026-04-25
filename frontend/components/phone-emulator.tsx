@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BootScreen } from "@/components/boot-screen";
+import { MemeProvider } from "@/components/meme-popup";
 
 // Outer padding-top(14) + gap(14) + nav(52) + padding-bottom(12) = 92px
 // maxHeight caps at standard iPhone Pro screen height — all pages use this same frame
@@ -84,23 +85,26 @@ export function PhoneEmulator({ children }: { children: React.ReactNode }) {
             }}
           />
 
-          {/* Scrollable page content */}
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              overflowY: "auto",
-              overflowX: "hidden",
-            }}
-            className="no-scrollbar"
-          >
-            {children}
-          </div>
+          {/* MemeProvider owns the popup — positioned within the glass screen */}
+          <MemeProvider>
+            {/* Scrollable page content */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                overflowY: "auto",
+                overflowX: "hidden",
+              }}
+              className="no-scrollbar"
+            >
+              {children}
+            </div>
 
-          {/* Boot screen — sits above content, below dynamic island */}
-          <BootScreen />
+            {/* Boot screen — sits above content, below dynamic island */}
+            <BootScreen />
+          </MemeProvider>
 
-          {/* Home indicator */}
+          {/* Home indicator — always on top of meme popup */}
           <div
             style={{
               position: "absolute",
@@ -111,7 +115,7 @@ export function PhoneEmulator({ children }: { children: React.ReactNode }) {
               height: 5,
               background: "rgba(255,255,255,0.25)",
               borderRadius: 3,
-              zIndex: 50,
+              zIndex: 150,
               pointerEvents: "none",
             }}
           />
