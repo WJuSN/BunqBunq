@@ -2,22 +2,20 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Moon, Users, Wallet, Settings } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
 import { formatCents, formatDate } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { WireBox, Pill, WireAvatar } from "@/components/ui/wire";
 
-const STATUS_VARIANT: Record<string, "default" | "success" | "warning" | "destructive" | "secondary"> = {
-  draft: "secondary",
-  collecting: "default",
-  planning: "warning",
-  awaiting_confirm: "warning",
-  confirmed: "success",
-  live: "success",
-  settling: "warning",
-  done: "secondary",
+const STATUS_LABEL: Record<string, string> = {
+  draft: "draft",
+  collecting: "collecting",
+  planning: "planning",
+  awaiting_confirm: "awaiting",
+  confirmed: "confirmed",
+  live: "live",
+  settling: "settling",
+  done: "done",
 };
 
 export default function HomePage() {
@@ -28,81 +26,187 @@ export default function HomePage() {
     api.nightOuts.list().then(setNights).finally(() => setLoading(false));
   }, []);
 
+  const active = nights.filter((n) => !["done", "draft"].includes(n.status));
+  const past = nights.filter((n) => n.status === "done");
+
   return (
-    <main className="flex flex-col flex-1 pb-6">
-      {/* Hero */}
-      <div className="bg-violet-600 text-white px-5 pt-12 pb-8">
-        <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-2">
-            <Moon className="w-6 h-6" />
-            <span className="text-sm font-semibold tracking-wide uppercase opacity-80">Night Out Pool</span>
-          </div>
-          <Link href="/bunq" className="flex items-center gap-1 text-violet-200 hover:text-white text-xs">
-            <Settings className="w-3.5 h-3.5" /> Bunq
+    <main className="flex flex-col flex-1">
+      {/* ── Header ── */}
+      <div
+        className="wire-topbar"
+        style={{ borderBottom: "2px solid var(--ink)", padding: "16px 16px 12px" }}
+      >
+        <span
+          style={{
+            fontFamily: "var(--font-caveat)",
+            fontSize: 22,
+            fontWeight: 700,
+            color: "var(--ink)",
+          }}
+        >
+          Night Out Pool
+        </span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Link href="/bunq">
+            <span className="tiny" style={{ cursor: "pointer", color: "var(--ink-2)" }}>
+              bunq ↗
+            </span>
           </Link>
         </div>
-        <h1 className="text-3xl font-black leading-tight">
+      </div>
+
+      {/* ── Hero ── */}
+      <div
+        style={{
+          background: "var(--accent-soft)",
+          borderBottom: "1.8px solid var(--ink)",
+          padding: "20px 16px 16px",
+        }}
+      >
+        <h1
+          style={{
+            fontFamily: "var(--font-caveat)",
+            fontSize: 32,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: "var(--ink)",
+          }}
+        >
           Split nights.<br />Not friendships.
         </h1>
-        <p className="mt-2 text-violet-200 text-sm">
+        <p className="muted" style={{ marginTop: 6 }}>
           Pool money, plan with AI, settle fairly — powered by Bunq.
         </p>
-        <Link href="/create">
-          <Button size="lg" className="mt-5 w-full bg-white text-violet-700 hover:bg-violet-50">
-            <Plus className="w-5 h-5" />
-            Plan a Night Out
-          </Button>
+        <Link href="/create" style={{ display: "block", marginTop: 14 }}>
+          <button className="wire-btn primary full" style={{ fontSize: 16 }}>
+            + Plan a Night Out
+          </button>
         </Link>
       </div>
 
-      {/* Night list */}
-      <div className="px-4 mt-6 flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-zinc-500 uppercase tracking-wide px-1">Your nights</h2>
-
+      {/* ── Content ── */}
+      <div className="page-scroll">
         {loading && (
-          <div className="text-center py-12 text-zinc-400 text-sm">Loading…</div>
-        )}
-
-        {!loading && nights.length === 0 && (
-          <div className="text-center py-12">
-            <Moon className="w-10 h-10 mx-auto text-zinc-300 mb-3" />
-            <p className="text-zinc-500 text-sm">No nights yet. Create your first one!</p>
+          <div style={{ textAlign: "center", padding: "32px 0" }}>
+            <Loader2 className="animate-spin mx-auto" style={{ color: "var(--accent)", width: 28, height: 28 }} />
           </div>
         )}
 
-        {nights.map((n) => (
-          <Link key={n.id} href={`/night/${n.id}`}>
-            <Card className="hover:shadow-md transition-shadow cursor-pointer">
-              <CardHeader className="pb-2">
-                <div className="flex items-start justify-between gap-2">
-                  <CardTitle className="text-base">{n.title}</CardTitle>
-                  <Badge variant={STATUS_VARIANT[n.status] ?? "secondary"}>
-                    {n.status.replace("_", " ")}
-                  </Badge>
-                </div>
-                <p className="text-xs text-zinc-500">by {n.organiser_name} · {formatDate(n.created_at)}</p>
-              </CardHeader>
-              <CardContent>
-                <div className="flex gap-4 text-sm">
-                  <div className="flex items-center gap-1 text-zinc-600">
-                    <Wallet className="w-3.5 h-3.5 text-violet-500" />
-                    <span className="font-semibold">{formatCents(n.pool_balance_cents)}</span>
-                    <span className="text-zinc-400">pool</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-zinc-600">
-                    <Users className="w-3.5 h-3.5 text-violet-500" />
-                    <span className="font-semibold">{n.participants.length}</span>
-                    <span className="text-zinc-400">people</span>
-                  </div>
-                  <div className="text-zinc-400 text-xs self-center">
-                    target {formatCents(n.target_contribution_cents)} pp
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
+        {!loading && nights.length === 0 && (
+          <div style={{ textAlign: "center", padding: "40px 0" }}>
+            <div style={{ fontSize: 40, marginBottom: 8 }}>🌙</div>
+            <p style={{ fontFamily: "var(--font-caveat)", fontSize: 20, color: "var(--ink-2)" }}>
+              No nights yet
+            </p>
+            <p className="muted" style={{ marginTop: 4 }}>Create your first one above!</p>
+          </div>
+        )}
+
+        {active.length > 0 && (
+          <>
+            <div className="tiny" style={{ marginBottom: 2 }}>Active</div>
+            {active.map((n, i) => (
+              <NightCard key={n.id} night={n} index={i} />
+            ))}
+          </>
+        )}
+
+        {past.length > 0 && (
+          <>
+            <div className="tiny" style={{ marginTop: 8, marginBottom: 2 }}>
+              Past nights
+            </div>
+            {past.map((n, i) => (
+              <NightCard key={n.id} night={n} index={i} past />
+            ))}
+          </>
+        )}
       </div>
     </main>
+  );
+}
+
+function NightCard({ night: n, index, past }: { night: NightOut; index: number; past?: boolean }) {
+  const status = STATUS_LABEL[n.status] ?? n.status;
+
+  return (
+    <Link href={`/night/${n.id}`} className="night-card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontFamily: "var(--font-caveat)",
+              fontSize: 18,
+              fontWeight: 700,
+              color: "var(--ink)",
+              lineHeight: 1.2,
+            }}
+          >
+            {n.title}
+          </div>
+          <div className="muted" style={{ marginTop: 2 }}>
+            by {n.organiser_name} · {formatDate(n.created_at)}
+          </div>
+        </div>
+        <Pill active={n.status === "live"} ok={n.status === "confirmed" || n.status === "done"}>
+          {status}
+        </Pill>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: 12,
+          marginTop: 10,
+          alignItems: "center",
+        }}
+      >
+        {/* Avatars */}
+        <div style={{ display: "flex", gap: -4 }}>
+          {n.participants.slice(0, 4).map((p, pi) => (
+            <WireAvatar
+              key={p.id}
+              letter={p.name[0]?.toUpperCase() ?? "?"}
+              size={24}
+              index={pi}
+            />
+          ))}
+          {n.participants.length > 4 && (
+            <div
+              className="wire-avatar"
+              style={{
+                width: 24,
+                height: 24,
+                fontSize: 10,
+                background: "var(--paper-2)",
+              }}
+            >
+              +{n.participants.length - 4}
+            </div>
+          )}
+        </div>
+
+        <div style={{ flex: 1, display: "flex", gap: 10 }}>
+          <div>
+            <span className="eur" style={{ fontSize: 14 }}>
+              {formatCents(n.pool_balance_cents)}
+            </span>
+            <span className="muted"> pool</span>
+          </div>
+          <div>
+            <span className="muted">{n.participants.length} people</span>
+          </div>
+        </div>
+
+        {!past && (
+          <span
+            className="tiny"
+            style={{ color: "var(--accent)", fontSize: 10 }}
+          >
+            {formatCents(n.target_contribution_cents)} pp
+          </span>
+        )}
+      </div>
+    </Link>
   );
 }

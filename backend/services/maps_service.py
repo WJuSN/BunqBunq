@@ -9,9 +9,13 @@ Falls back to a rich mock dataset when AWS credentials are not configured.
 """
 
 import logging
+import math
 from typing import Any
 
 from config import settings
+
+# place_id → (lat, lng) populated during search so travel-time can use real coords
+_place_coords: dict[str, tuple[float, float]] = {}
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +117,8 @@ def _make_client():
         if settings.aws_access_key_id:
             kwargs["aws_access_key_id"] = settings.aws_access_key_id
             kwargs["aws_secret_access_key"] = settings.aws_secret_access_key
+            if settings.aws_session_token:
+                kwargs["aws_session_token"] = settings.aws_session_token
         return boto3.client("geo-places", **kwargs)
     except Exception as exc:
         log.warning("Could not create geo-places client: %s", exc)
@@ -157,8 +163,12 @@ def _extract_venue(item: dict, detail: dict | None = None) -> dict:
 
     maps_url = f"https://maps.google.com/?q={lat},{lng}"
 
+    place_id = item.get("PlaceId", "")
+    if place_id:
+        _place_coords[place_id] = (lat, lng)
+
     return {
-        "place_id": item.get("PlaceId", ""),
+        "place_id": place_id,
         "name": item.get("Title", "Unknown"),
         "type": category.lower().replace(" ", "_"),
         "address": address_str,
@@ -188,6 +198,47 @@ async def _get_place_detail(client: Any, place_id: str) -> dict | None:
         return None
 
 
+# ── City geocoding ────────────────────────────────────────────────────────────
+
+def _geocode_city(client: Any, city: str) -> list[float]:
+    """Return [lng, lat] for a city name. Defaults to Amsterdam on failure."""
+    try:
+        resp = client.search_text(QueryText=city, MaxResults=1)
+        items = resp.get("ResultItems", [])
+        if items:
+            pos = items[0].get("Position", [4.9, 52.37])
+            return [float(pos[0]), float(pos[1])]
+    except Exception as exc:
+        log.warning("City geocode failed for '%s': %s", city, exc)
+    return [4.9, 52.37]
+
+
+# ── Travel time (Haversine walking estimate) ──────────────────────────────────
+
+def get_travel_time_minutes(origin_place_id: str, dest_place_id: str) -> int:
+    """
+    Estimate walking time between two place IDs using stored coordinates.
+    Uses Haversine distance at 5 km/h walking speed.
+    Falls back to 12 minutes if coordinates are unavailable.
+    """
+    origin = _place_coords.get(origin_place_id)
+    dest = _place_coords.get(dest_place_id)
+    if not origin or not dest:
+        return 12
+
+    lat1 = math.radians(origin[0])
+    lng1 = math.radians(origin[1])
+    lat2 = math.radians(dest[0])
+    lng2 = math.radians(dest[1])
+
+    dlat = lat2 - lat1
+    dlng = lng2 - lng1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlng / 2) ** 2
+    dist_km = 6371 * 2 * math.asin(math.sqrt(a))
+    minutes = int((dist_km / 5.0) * 60)
+    return max(2, min(90, minutes))
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 async def search_venues(
@@ -207,10 +258,14 @@ async def search_venues(
     type_hint = " ".join(venue_types) if venue_types else "bars restaurants clubs nightlife"
     query = f"{type_hint} in {city}"
 
+    bias = _geocode_city(client, city)
+    log.info("Venue search: query='%s' bias=[%.4f, %.4f]", query, bias[0], bias[1])
+
     try:
         search_resp = client.search_text(
             QueryText=query,
             MaxResults=max_results,
+            BiasPosition=bias,
             AdditionalFeatures=["TimeZone"],
         )
     except Exception as exc:

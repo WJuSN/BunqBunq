@@ -2,12 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { WireBox, Pill, WireBtn, WireTopBar, WireInput } from "@/components/ui/wire";
+
+const QUORUM_OPTIONS = [
+  { label: "3/4", value: 0.75 },
+  { label: "2/3", value: 0.67 },
+  { label: "All", value: 1.0 },
+];
 
 export default function CreatePage() {
   const router = useRouter();
@@ -18,119 +22,140 @@ export default function CreatePage() {
     title: "",
     organiser_name: "",
     organiser_id: `user_${Math.random().toString(36).slice(2, 8)}`,
-    target_contribution_cents: 2000,
-    low_balance_threshold_cents: 500,
-    min_join_balance_cents: 2000,
+    target_contribution_cents: 7000,
+    low_balance_threshold_cents: 5000,
+    min_join_balance_cents: 5000,
     confirmation_quorum: 0.67,
   });
 
-  function field(key: keyof typeof form) {
-    return {
-      value: form[key] as string | number,
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-        setForm((f) => ({
-          ...f,
-          [key]: e.target.type === "number" ? Number(e.target.value) : e.target.value,
-        })),
-    };
+  function setField<K extends keyof typeof form>(key: K, val: typeof form[K]) {
+    setForm((f) => ({ ...f, [key]: val }));
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.title || !form.organiser_name) return setError("Fill in all required fields");
+    if (!form.title || !form.organiser_name) {
+      setError("Fill in title and your name.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
       const night = await api.nightOuts.create(form);
       router.push(`/night/${night.id}`);
     } catch {
-      setError("Failed to create night out. Is the backend running?");
-    } finally {
+      setError("Failed to create. Is the backend running?");
       setLoading(false);
     }
   }
 
   return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href="/" className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Back
-        </Link>
-        <h1 className="text-2xl font-black">Plan a night out</h1>
-        <p className="text-violet-200 text-sm mt-1">Set the rules and invite your crew.</p>
-      </div>
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title="Plan a night out"
+        back={<Link href="/" className="tiny" style={{ color: "var(--ink-2)", cursor: "pointer" }}>← back</Link>}
+      />
 
-      <form onSubmit={submit} className="px-4 mt-5 flex flex-col gap-4">
-        <Card>
-          <CardHeader><CardTitle>Details</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Night title *</label>
-              <Input placeholder="e.g. Alex's Birthday Bash" {...field("title")} required />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Your name *</label>
-              <Input placeholder="Organiser name" {...field("organiser_name")} required />
-            </div>
-          </CardContent>
-        </Card>
+      <form onSubmit={submit} className="page-scroll">
+        {/* Express card */}
+        <WireBox style={{ background: "var(--paper-2)", padding: 16 }}>
+          <div className="tiny" style={{ marginBottom: 12 }}>THE BASICS</div>
 
-        <Card>
-          <CardHeader><CardTitle>Pool rules</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">
-                Target contribution per person (€)
-              </label>
-              <Input
+          <WireInput
+            label="Night title"
+            placeholder="e.g. Lina's birthday 🎉"
+            value={form.title}
+            onChange={(e) => setField("title", e.target.value)}
+            required
+          />
+
+          <div style={{ marginTop: 12 }}>
+            <WireInput
+              label="Your name (organiser)"
+              placeholder="Sam"
+              value={form.organiser_name}
+              onChange={(e) => setField("organiser_name", e.target.value)}
+              required
+            />
+          </div>
+        </WireBox>
+
+        {/* Numbers */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 10 }}>POOL RULES</div>
+
+          <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ flex: 1 }}>
+              <div className="tiny" style={{ marginBottom: 4 }}>€ / PERSON</div>
+              <input
                 type="number"
+                className="wire-input"
                 min={1}
-                step={0.5}
-                value={(form.target_contribution_cents / 100).toFixed(2)}
+                step={5}
+                value={(form.target_contribution_cents / 100).toFixed(0)}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, target_contribution_cents: Math.round(Number(e.target.value) * 100) }))
+                  setField("target_contribution_cents", Math.round(Number(e.target.value) * 100))
                 }
               />
             </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">
-                Low-balance top-up threshold (€)
-              </label>
-              <Input
+            <div style={{ flex: 1 }}>
+              <div className="tiny" style={{ marginBottom: 4 }}>MIN BALANCE</div>
+              <input
                 type="number"
+                className="wire-input"
                 min={0}
-                step={0.5}
-                value={(form.low_balance_threshold_cents / 100).toFixed(2)}
+                step={5}
+                value={(form.min_join_balance_cents / 100).toFixed(0)}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, low_balance_threshold_cents: Math.round(Number(e.target.value) * 100) }))
+                  setField("min_join_balance_cents", Math.round(Number(e.target.value) * 100))
                 }
               />
             </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">
-                Minimum Bunq balance to join (€)
-              </label>
-              <Input
+            <div style={{ flex: 1 }}>
+              <div className="tiny" style={{ marginBottom: 4 }}>TOP-UP AT</div>
+              <input
                 type="number"
+                className="wire-input"
                 min={0}
-                step={0.5}
-                value={(form.min_join_balance_cents / 100).toFixed(2)}
+                step={5}
+                value={(form.low_balance_threshold_cents / 100).toFixed(0)}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, min_join_balance_cents: Math.round(Number(e.target.value) * 100) }))
+                  setField("low_balance_threshold_cents", Math.round(Number(e.target.value) * 100))
                 }
               />
-              <p className="text-xs text-zinc-400 mt-1">
-                Friends below this Bunq balance will be blocked from joining.
-              </p>
             </div>
-          </CardContent>
-        </Card>
+          </div>
 
-        {error && <p className="text-red-600 text-sm px-1">{error}</p>}
+          <div style={{ marginTop: 12 }}>
+            <div className="tiny" style={{ marginBottom: 6 }}>QUORUM TO LOCK PLAN</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              {QUORUM_OPTIONS.map((opt) => (
+                <Pill
+                  key={opt.label}
+                  active={Math.abs(form.confirmation_quorum - opt.value) < 0.01}
+                  onClick={() => setField("confirmation_quorum", opt.value)}
+                >
+                  {opt.label}
+                </Pill>
+              ))}
+            </div>
+          </div>
+        </WireBox>
 
-        <Button type="submit" size="lg" disabled={loading} className="w-full mt-2">
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Create Night Out"}
-        </Button>
+        <WireBox dashed>
+          <p className="muted">
+            We&apos;ll create a bunq.me link per friend and check their balance on join.
+            Min balance gate ensures everyone can cover their share.
+          </p>
+        </WireBox>
+
+        {error && (
+          <div style={{ color: "var(--accent)", fontSize: 13, padding: "4px 0" }}>{error}</div>
+        )}
+
+        <WireBtn primary full type="submit" disabled={loading} style={{ marginTop: 4 }}>
+          {loading ? <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} /> : "Create & share →"}
+        </WireBtn>
       </form>
     </main>
   );

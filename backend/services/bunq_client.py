@@ -15,6 +15,7 @@ app works during development.
 import logging
 import random
 import string
+from pathlib import Path
 
 import httpx
 
@@ -39,6 +40,37 @@ _ENV = {
 
 # In-memory token store (keyed by user_id for multi-user support in future)
 _token_store: dict[str, str] = {}
+
+
+def _persist_token_to_env(token: str) -> None:
+    """Write BUNQ_ACCESS_TOKEN back to .env so it survives server restarts."""
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+        updated = False
+        new_lines = []
+        for line in lines:
+            if line.startswith("BUNQ_ACCESS_TOKEN="):
+                new_lines.append(f"BUNQ_ACCESS_TOKEN={token}")
+                updated = True
+            else:
+                new_lines.append(line)
+        if not updated:
+            new_lines.append(f"BUNQ_ACCESS_TOKEN={token}")
+        env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        log.info("Bunq access token persisted to .env")
+    except Exception as exc:
+        log.warning("Could not persist token to .env: %s", exc)
+
+
+def _init_from_env() -> None:
+    """Pre-populate in-memory store from any env-persisted token on startup."""
+    if settings.bunq_access_token:
+        _token_store["organiser"] = settings.bunq_access_token
+        log.info("Loaded Bunq access token from .env into memory store")
+
+
+_init_from_env()
 
 
 def _urls() -> dict:
@@ -87,7 +119,8 @@ async def exchange_code_for_token(code: str, redirect_uri: str) -> dict:
     token = data.get("access_token", "")
     if token:
         _token_store["organiser"] = token
-        log.info("Bunq OAuth2 token stored (env=%s)", settings.bunq_environment)
+        _persist_token_to_env(token)
+        log.info("Bunq OAuth2 token stored and persisted (env=%s)", settings.bunq_environment)
     return data
 
 

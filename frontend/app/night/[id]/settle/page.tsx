@@ -2,134 +2,266 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, Loader2, TrendingDown, TrendingUp, Minus } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api, type Settlement } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  WireBox, WireBtn, WireAvatar, WireTopBar, WireHr, KV,
+} from "@/components/ui/wire";
+
+type ExecuteResult = {
+  name: string;
+  status: string;
+  amount_cents: number;
+  payment_id?: string;
+  error?: string;
+};
 
 export default function SettlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [settlement, setSettlement] = useState<Settlement | null>(null);
   const [loading, setLoading] = useState(true);
+  const [executing, setExecuting] = useState(false);
+  const [executed, setExecuted] = useState<ExecuteResult[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.nightOuts.settlement(id)
+    api.nightOuts
+      .settlement(id)
       .then(setSettlement)
       .catch(() => setError("Could not load settlement."))
       .finally(() => setLoading(false));
   }, [id]);
 
-  return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href={`/night/${id}`} className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Dashboard
-        </Link>
-        <h1 className="text-2xl font-black">Settlement</h1>
-        <p className="text-violet-200 text-sm mt-1">End-of-night summary and refunds.</p>
-      </div>
+  async function executeSettlement() {
+    setExecuting(true);
+    setError("");
+    try {
+      const res = await api.nightOuts.executeSettlement(id);
+      setExecuted(res.results);
+    } catch {
+      setError("Settlement execution failed.");
+    } finally {
+      setExecuting(false);
+    }
+  }
 
-      <div className="px-4 mt-5 flex flex-col gap-4">
-        {loading && <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-violet-600" /></div>}
-        {error && <p className="text-red-600 text-sm">{error}</p>}
+  return (
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title="Settle up"
+        back={
+          <Link href={`/night/${id}`} className="tiny" style={{ color: "var(--ink-2)" }}>
+            ← back
+          </Link>
+        }
+      />
+
+      <div className="page-scroll">
+        {loading && (
+          <div style={{ textAlign: "center", padding: 32 }}>
+            <Loader2
+              className="animate-spin mx-auto"
+              style={{ width: 28, height: 28, color: "var(--accent)" }}
+            />
+          </div>
+        )}
+
+        {error && (
+          <WireBox warn>
+            <p style={{ color: "var(--accent)", fontSize: 13 }}>{error}</p>
+          </WireBox>
+        )}
 
         {settlement && (
           <>
-            {/* Summary */}
-            <div className="grid grid-cols-3 gap-2">
+            {/* Pool leftover hero */}
+            <WireBox accent style={{ textAlign: "center", padding: 16 }}>
+              <div className="tiny" style={{ marginBottom: 4 }}>POOL LEFTOVER</div>
+              <div
+                className="eur"
+                style={{ fontSize: 36, color: "var(--accent)" }}
+              >
+                {formatCents(settlement.pool_balance_cents)}
+              </div>
+              <div className="muted">
+                to refund across {settlement.participants.length} people
+              </div>
+            </WireBox>
+
+            {/* 3-stat row */}
+            <div style={{ display: "flex", gap: 8 }}>
               {[
-                { label: "Pool balance", value: settlement.pool_balance_cents, sub: "remaining" },
-                { label: "Total spent", value: settlement.total_spent_cents, sub: "from pool" },
-                { label: "Surplus", value: settlement.surplus_cents, sub: "to refund" },
+                {
+                  num: formatCents(settlement.total_spent_cents),
+                  lbl: "total spent",
+                },
+                {
+                  num: formatCents(settlement.surplus_cents),
+                  lbl: "surplus",
+                },
+                {
+                  num:
+                    settlement.per_person_refund_cents > 0
+                      ? formatCents(settlement.per_person_refund_cents)
+                      : "—",
+                  lbl: "refund pp",
+                },
               ].map((s) => (
-                <Card key={s.label}>
-                  <CardContent className="pt-3 pb-3 text-center">
-                    <p className="text-lg font-black text-zinc-900">{formatCents(s.value)}</p>
-                    <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wide">{s.label}</p>
-                    <p className="text-[10px] text-zinc-400">{s.sub}</p>
-                  </CardContent>
-                </Card>
+                <div key={s.lbl} className="stat-tile">
+                  <div className="num">{s.num}</div>
+                  <div className="lbl">{s.lbl}</div>
+                </div>
               ))}
             </div>
 
-            {/* Per-person */}
+            {/* Per-person refunds */}
             {settlement.participants.length > 0 && (
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Per person</CardTitle></CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {settlement.participants.map((p) => {
-                    const net = p.net_cents;
-                    const positive = net > 0;
-                    const neutral = net === 0;
-                    return (
-                      <div
-                        key={p.participant_id}
-                        className="flex items-center justify-between py-2 border-b border-zinc-100 last:border-0"
-                      >
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 font-bold text-sm">
-                            {p.name[0]?.toUpperCase()}
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold text-zinc-900">{p.name}</p>
-                            <p className="text-xs text-zinc-400">
-                              paid {formatCents(p.contributed_cents)} · share {formatCents(p.own_share_cents)}
-                            </p>
-                            {p.pending_buffer_cents > 0 && (
-                              <p className="text-xs text-amber-600">
-                                buffer held: {formatCents(p.pending_buffer_cents)}
-                              </p>
-                            )}
-                          </div>
+              <WireBox>
+                <div className="tiny" style={{ marginBottom: 10 }}>REFUNDS</div>
+                {settlement.participants.map((p, i) => {
+                  const net = p.net_cents;
+                  const positive = net > 0;
+                  return (
+                    <div
+                      key={p.participant_id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        paddingBottom: 8,
+                        marginBottom: 8,
+                        borderBottom:
+                          i < settlement.participants.length - 1
+                            ? "1px solid var(--paper-3)"
+                            : "none",
+                      }}
+                    >
+                      <WireAvatar
+                        letter={p.name[0]?.toUpperCase() ?? "?"}
+                        size={30}
+                        index={i}
+                      />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>
+                          {p.name}
                         </div>
-                        <div className="flex items-center gap-1">
-                          {positive ? (
-                            <TrendingUp className="w-4 h-4 text-emerald-500" />
-                          ) : neutral ? (
-                            <Minus className="w-4 h-4 text-zinc-400" />
-                          ) : (
-                            <TrendingDown className="w-4 h-4 text-red-500" />
-                          )}
-                          <span
-                            className={`text-sm font-bold ${
-                              positive ? "text-emerald-600" : neutral ? "text-zinc-400" : "text-red-600"
-                            }`}
+                        <div className="muted">
+                          paid {formatCents(p.contributed_cents)} · share{" "}
+                          {formatCents(p.own_share_cents)}
+                        </div>
+                        {p.pending_buffer_cents > 0 && (
+                          <div
+                            className="muted"
+                            style={{ color: "var(--accent)", marginTop: 2 }}
                           >
-                            {positive ? "+" : ""}{formatCents(net)}
-                          </span>
-                        </div>
+                            buffer held: {formatCents(p.pending_buffer_cents)}
+                          </div>
+                        )}
                       </div>
-                    );
-                  })}
-                </CardContent>
-              </Card>
+                      <div
+                        className="eur"
+                        style={{
+                          fontSize: 15,
+                          color: positive
+                            ? "var(--accent-2)"
+                            : net < 0
+                            ? "var(--accent)"
+                            : "var(--ink-3)",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {positive ? "+" : ""}
+                        {formatCents(net)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </WireBox>
             )}
 
             {/* Spend log */}
             {settlement.line_items.length > 0 && (
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Spend log</CardTitle></CardHeader>
-                <CardContent className="flex flex-col gap-1">
-                  {settlement.line_items.map((item, i) => (
-                    <div key={i} className="flex justify-between text-xs py-1 border-b border-zinc-100 last:border-0">
-                      <span className="text-zinc-600">{item.description}</span>
-                      <span className="font-semibold text-zinc-900">{formatCents(item.amount_cents)}</span>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+              <WireBox dashed>
+                <div className="tiny" style={{ marginBottom: 8 }}>SPEND LOG</div>
+                {settlement.line_items.map((item, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      padding: "4px 0",
+                      borderBottom:
+                        i < settlement.line_items.length - 1
+                          ? "1px solid var(--paper-3)"
+                          : "none",
+                      fontSize: 12,
+                      fontFamily: "var(--font-inter)",
+                    }}
+                  >
+                    <span style={{ color: "var(--ink-2)" }}>{item.description}</span>
+                    <span className="eur" style={{ fontSize: 12 }}>
+                      {formatCents(item.amount_cents)}
+                    </span>
+                  </div>
+                ))}
+              </WireBox>
             )}
 
-            {settlement.per_person_refund_cents > 0 && (
-              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-center">
-                <p className="text-emerald-700 font-bold text-lg">
-                  🎉 {formatCents(settlement.per_person_refund_cents)} refund per person!
+            {/* CTA */}
+            {executed ? (
+              <WireBox teal style={{ textAlign: "center", padding: 16 }}>
+                <div style={{ fontSize: 28, marginBottom: 4 }}>✅</div>
+                <div
+                  style={{
+                    fontFamily: "var(--font-caveat)",
+                    fontSize: 20,
+                    fontWeight: 700,
+                    color: "var(--accent-2)",
+                  }}
+                >
+                  Payments sent!
+                </div>
+                {executed.map((r, i) => (
+                  <div key={i} className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                    {r.name}: {r.status === "paid" ? `+${formatCents(r.amount_cents)} ✓` : r.status}
+                  </div>
+                ))}
+              </WireBox>
+            ) : settlement.per_person_refund_cents > 0 ? (
+              <WireBox teal style={{ textAlign: "center", padding: 16 }}>
+                <div style={{ fontSize: 28, marginBottom: 4 }}>🎉</div>
+                <div
+                  style={{
+                    fontFamily: "var(--font-caveat)",
+                    fontSize: 22,
+                    fontWeight: 700,
+                    color: "var(--accent-2)",
+                  }}
+                >
+                  {formatCents(settlement.per_person_refund_cents)} per person!
+                </div>
+                <p className="muted" style={{ marginTop: 4 }}>
+                  Ready to send refunds via Bunq.
                 </p>
-                <p className="text-emerald-600 text-xs mt-1">
-                  Bunq payouts will be initiated once organiser confirms settlement.
-                </p>
-              </div>
+              </WireBox>
+            ) : (
+              <WireBox dashed style={{ textAlign: "center", padding: 12 }}>
+                <p className="muted">No surplus to refund — pool was spent exactly.</p>
+              </WireBox>
+            )}
+
+            {!executed && (
+              <WireBtn primary full onClick={executeSettlement} disabled={executing}>
+                {executing ? (
+                  <>
+                    <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
+                    Sending refunds…
+                  </>
+                ) : (
+                  "Refund all via Bunq Payment"
+                )}
+              </WireBtn>
             )}
           </>
         )}

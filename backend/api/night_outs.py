@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -5,6 +7,9 @@ import models
 import schemas
 from database import get_db
 from services import ledger_service
+from services.bunq_client import bunq_client
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/night-outs", tags=["night-outs"])
 
@@ -81,6 +86,8 @@ async def record_spend(
     if not night:
         raise HTTPException(404, "Night out not found")
     amount = body.get("amount_cents", 0)
+    if amount <= 0:
+        raise HTTPException(400, "amount_cents must be positive")
     desc = body.get("description", "Pool spend")
     entry = ledger_service.record_pool_spend(db, night, amount, desc)
     return entry
@@ -100,3 +107,68 @@ def topup_needed(night_id: str, db: Session = Depends(get_db)):
     if not night:
         raise HTTPException(404, "Night out not found")
     return {"needs_topup": ledger_service.needs_topup(night)}
+
+
+@router.post("/{night_id}/settlement/execute")
+async def execute_settlement(night_id: str, db: Session = Depends(get_db)):
+    """
+    Execute the settlement: attempt a Bunq payment for each participant's refund,
+    record POOL_REFUND ledger entries, and mark the night out as DONE.
+    """
+    night = db.get(models.NightOut, night_id)
+    if not night:
+        raise HTTPException(404, "Night out not found")
+
+    settlement = ledger_service.compute_settlement(db, night)
+    results = []
+
+    for pdata in settlement["participants"]:
+        refund_cents = pdata["refund_from_pool_cents"]
+        participant = db.get(models.Participant, pdata["participant_id"])
+        if not participant:
+            continue
+
+        if refund_cents <= 0:
+            results.append({"name": pdata["name"], "status": "no_refund", "amount_cents": 0})
+            continue
+
+        try:
+            payment_id = await bunq_client.make_payment(
+                from_account_id=night.bunq_pool_account_id or "1",
+                to_iban=participant.bunq_monetary_account_id or "",
+                to_name=participant.name,
+                amount_cents=refund_cents,
+                description=f"Night out refund – {night.title}",
+            )
+            idem_key = f"settlement_refund_{night_id}_{participant.id}"
+            existing = db.query(models.LedgerEntry).filter_by(idempotency_key=idem_key).first()
+            if not existing:
+                ledger_service.record_pool_spend(
+                    db, night, refund_cents,
+                    f"Settlement refund to {participant.name}",
+                    bunq_payment_id=payment_id,
+                )
+            results.append({
+                "name": pdata["name"],
+                "status": "paid",
+                "payment_id": payment_id,
+                "amount_cents": refund_cents,
+            })
+        except Exception as exc:
+            log.warning("Settlement payment failed for %s: %s", participant.name, exc)
+            results.append({
+                "name": pdata["name"],
+                "status": "failed",
+                "error": str(exc),
+                "amount_cents": refund_cents,
+            })
+
+    night.status = models.NightOutStatus.DONE
+    db.commit()
+
+    return {
+        "status": "settlement_executed",
+        "night_status": "done",
+        "results": results,
+        "total_refunded_cents": sum(r["amount_cents"] for r in results if r["status"] == "paid"),
+    }

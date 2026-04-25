@@ -2,14 +2,22 @@
 
 import { use, useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { ChevronLeft, Upload, Loader2, Sparkles, FileText } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api, type Receipt } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import {
+  WireBox, Pill, WireBtn, WireTopBar, WireInput, WireHr,
+} from "@/components/ui/wire";
 
-function ReceiptCard({ receipt, nightId, onUpdate }: { receipt: Receipt; nightId: string; onUpdate: () => void }) {
+function ReceiptCard({
+  receipt,
+  nightId,
+  onUpdate,
+}: {
+  receipt: Receipt;
+  nightId: string;
+  onUpdate: () => void;
+}) {
   const [parsing, setParsing] = useState(false);
 
   async function parseAI() {
@@ -23,39 +31,79 @@ function ReceiptCard({ receipt, nightId, onUpdate }: { receipt: Receipt; nightId
   }
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-violet-500" />
-            <CardTitle className="text-sm">{receipt.filename}</CardTitle>
+    <WireBox>
+      {/* Receipt header */}
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+        <div>
+          <div
+            style={{
+              fontFamily: "var(--font-caveat)",
+              fontSize: 16,
+              fontWeight: 700,
+              color: "var(--ink)",
+            }}
+          >
+            {receipt.filename}
           </div>
-          <span className="text-sm font-bold text-zinc-900">{formatCents(receipt.total_cents)}</span>
+          <div className="muted">uploaded by {receipt.uploaded_by}</div>
         </div>
-        <p className="text-xs text-zinc-400">uploaded by {receipt.uploaded_by}</p>
-      </CardHeader>
-      <CardContent>
-        {receipt.line_items && receipt.line_items.length > 0 ? (
-          <div className="flex flex-col gap-1">
-            {receipt.line_items.map((item, i) => (
-              <div key={i} className="flex justify-between text-xs">
-                <span className="text-zinc-600">{item.description}</span>
-                <span className="font-semibold text-zinc-900">{formatCents(item.amount_cents)}</span>
-              </div>
-            ))}
+        <div style={{ textAlign: "right" }}>
+          <div className="eur" style={{ fontSize: 16 }}>
+            {formatCents(receipt.total_cents)}
           </div>
-        ) : (
-          <Button size="sm" variant="outline" onClick={parseAI} disabled={parsing}>
-            {parsing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-            Parse with AI
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+          <div className="muted">total</div>
+        </div>
+      </div>
+
+      <WireHr />
+
+      {/* Line items — tap-to-tag style */}
+      {receipt.line_items && receipt.line_items.length > 0 ? (
+        <div
+          style={{
+            background: "var(--paper-2)",
+            borderRadius: 8,
+            padding: "8px 10px",
+            fontFamily: "var(--font-inter)",
+            fontSize: 13,
+          }}
+        >
+          <div className="tiny" style={{ marginBottom: 6 }}>LINE ITEMS</div>
+          {receipt.line_items.map((item, i) => (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                padding: "4px 0",
+                borderBottom:
+                  i < receipt.line_items!.length - 1 ? "1px solid var(--paper-3)" : "none",
+              }}
+            >
+              <span style={{ color: "var(--ink-2)" }}>{item.description}</span>
+              <span className="eur">{formatCents(item.amount_cents)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <WireBtn small onClick={parseAI} disabled={parsing} teal>
+          {parsing ? (
+            <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+          ) : (
+            "✨"
+          )}{" "}
+          Parse with AI
+        </WireBtn>
+      )}
+    </WireBox>
   );
 }
 
-export default function ReceiptsPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ReceiptsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = use(params);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,7 +125,10 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
     const formData = new FormData();
     formData.append("file", file);
     formData.append("uploaded_by", uploadForm.uploaded_by);
-    formData.append("total_cents", String(Math.round(Number(uploadForm.total_cents) * 100)));
+    formData.append(
+      "total_cents",
+      String(Math.round(Number(uploadForm.total_cents) * 100))
+    );
 
     setUploading(true);
     try {
@@ -91,69 +142,97 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
   }
 
   return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href={`/night/${id}`} className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Dashboard
-        </Link>
-        <h1 className="text-2xl font-black">Receipts</h1>
-        <p className="text-violet-200 text-sm mt-1">Upload receipts and tag who had what.</p>
-      </div>
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title="Receipts"
+        back={
+          <Link href={`/night/${id}`} className="tiny" style={{ color: "var(--ink-2)" }}>
+            ← back
+          </Link>
+        }
+        right={
+          receipts.length > 0 ? (
+            <Pill>{receipts.length} receipts</Pill>
+          ) : null
+        }
+      />
 
-      <div className="px-4 mt-5 flex flex-col gap-4">
+      <div className="page-scroll">
         {/* Upload form */}
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Upload receipt</CardTitle></CardHeader>
-          <CardContent>
-            <form onSubmit={upload} className="flex flex-col gap-3">
-              <div>
-                <label className="text-xs font-semibold text-zinc-600 mb-1 block">Your name</label>
-                <Input
-                  placeholder="Who's uploading?"
-                  value={uploadForm.uploaded_by}
-                  onChange={(e) => setUploadForm((f) => ({ ...f, uploaded_by: e.target.value }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-zinc-600 mb-1 block">Total amount (€)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={uploadForm.total_cents}
-                  onChange={(e) => setUploadForm((f) => ({ ...f, total_cents: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-zinc-600 mb-1 block">Receipt image</label>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*,.pdf"
-                  className="text-sm text-zinc-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-violet-50 file:text-violet-700 file:text-xs file:font-semibold hover:file:bg-violet-100"
-                  required
-                />
-              </div>
-              <Button type="submit" size="sm" disabled={uploading}>
-                {uploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
-                Upload
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 10 }}>
+            📷 SNAP A RECEIPT
+          </div>
+          <form onSubmit={upload} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <WireInput
+              label="YOUR NAME"
+              placeholder="Who's uploading?"
+              value={uploadForm.uploaded_by}
+              onChange={(e) => setUploadForm((f) => ({ ...f, uploaded_by: e.target.value }))}
+              required
+            />
+            <WireInput
+              label="TOTAL AMOUNT (€)"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              value={uploadForm.total_cents}
+              onChange={(e) => setUploadForm((f) => ({ ...f, total_cents: e.target.value }))}
+            />
+            <div>
+              <div className="tiny" style={{ marginBottom: 4 }}>RECEIPT IMAGE</div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*,.pdf"
+                required
+                style={{
+                  fontSize: 12,
+                  fontFamily: "var(--font-inter)",
+                  color: "var(--ink-2)",
+                }}
+              />
+            </div>
+            <WireBtn type="submit" small disabled={uploading}>
+              {uploading ? (
+                <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+              ) : (
+                "Upload"
+              )}
+            </WireBtn>
+          </form>
+        </WireBox>
 
         {/* Receipt list */}
-        {loading && <div className="text-center py-8"><Loader2 className="w-6 h-6 animate-spin text-violet-600 mx-auto" /></div>}
+        {loading && (
+          <div style={{ textAlign: "center", padding: 24 }}>
+            <Loader2
+              className="animate-spin mx-auto"
+              style={{ width: 24, height: 24, color: "var(--accent)" }}
+            />
+          </div>
+        )}
 
         {!loading && receipts.length === 0 && (
-          <div className="text-center py-8 text-zinc-400 text-sm">No receipts yet.</div>
+          <WireBox dashed style={{ textAlign: "center", padding: 24 }}>
+            <div style={{ fontSize: 32, marginBottom: 6 }}>🧾</div>
+            <p className="muted">No receipts yet. Upload your first one above!</p>
+          </WireBox>
         )}
 
         {receipts.map((r) => (
           <ReceiptCard key={r.id} receipt={r} nightId={id} onUpdate={load} />
         ))}
+
+        {receipts.length > 0 && (
+          <WireBox dashed>
+            <p className="muted">
+              Tap &quot;Parse with AI&quot; on any receipt to extract line items automatically.
+              Then tag which friends had what.
+            </p>
+          </WireBox>
+        )}
       </div>
     </main>
   );

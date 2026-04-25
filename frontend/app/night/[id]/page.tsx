@@ -1,24 +1,20 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-  ChevronLeft, Wallet, Users, Map, Receipt, BarChart2,
-  Loader2, Copy, CheckCircle, AlertTriangle, UserX,
-} from "lucide-react";
+import { Loader2, Copy, Check } from "lucide-react";
 import { api, type NightOut, type Participant } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  WireBox, Pill, WireBtn, WireAvatar, WireTopBar, WireInput, WireHr, KV,
+} from "@/components/ui/wire";
 
-const STATUS_COLOR: Record<string, string> = {
-  invited: "secondary",
-  balance_blocked: "destructive",
-  joined: "default",
-  confirmed: "success",
-  withdrawn: "secondary",
+const PARTICIPANT_COLORS: Record<string, string> = {
+  confirmed: "#cfe6df",
+  joined: "#e8d8c4",
+  invited: "#e8e0c4",
+  withdrawn: "#f3d2c4",
+  balance_blocked: "#fde3d4",
 };
 
 function ParticipantRow({
@@ -30,49 +26,67 @@ function ParticipantRow({
   nightId: string;
   onUpdate: () => void;
 }) {
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function confirm() {
-    setLoading(true);
-    await api.participants.patch(nightId, p.id, { status: "confirmed" });
+  async function act(status: string) {
+    if (status === "withdrawn" && !window.confirm("Withdraw from this night out?")) return;
+    setBusy(true);
+    await api.participants.patch(nightId, p.id, { status });
     onUpdate();
-    setLoading(false);
+    setBusy(false);
   }
 
-  async function withdraw() {
-    if (!confirm("Withdraw from this night out?")) return;
-    setLoading(true);
-    await api.participants.patch(nightId, p.id, { status: "withdrawn" });
-    onUpdate();
-    setLoading(false);
-  }
+  const color = PARTICIPANT_COLORS[p.status] ?? "#e8d8c4";
+  const isOut = p.status === "withdrawn" || p.status === "balance_blocked";
 
   return (
-    <div className="flex items-center justify-between py-2 border-b border-zinc-100 last:border-0">
-      <div className="flex items-center gap-2">
-        <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 font-bold text-sm">
-          {p.name[0]?.toUpperCase()}
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-zinc-900">{p.name}</p>
-          <p className="text-xs text-zinc-400">{formatCents(p.contributed_cents)} contributed</p>
-        </div>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        paddingBottom: 8,
+        marginBottom: 8,
+        borderBottom: "1px solid var(--paper-3)",
+      }}
+    >
+      <WireAvatar letter={p.name[0]?.toUpperCase() ?? "?"} size={32} color={color} />
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{p.name}</div>
+        <div className="muted">{formatCents(p.contributed_cents)} contributed</div>
       </div>
-      <div className="flex items-center gap-2">
-        <Badge variant={(STATUS_COLOR[p.status] ?? "secondary") as "default" | "success" | "warning" | "destructive" | "secondary"}>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <Pill
+          active={p.status === "confirmed"}
+          ok={p.status === "confirmed"}
+          warn={isOut}
+        >
           {p.status.replace("_", " ")}
-        </Badge>
-        {p.status === "joined" && !loading && (
-          <button onClick={confirm} className="text-emerald-600 hover:text-emerald-700" title="Confirm">
-            <CheckCircle className="w-4 h-4" />
-          </button>
+        </Pill>
+        {busy ? (
+          <Loader2 className="animate-spin" style={{ width: 14, height: 14, color: "var(--ink-3)" }} />
+        ) : (
+          <>
+            {p.status === "joined" && (
+              <button
+                onClick={() => act("confirmed")}
+                className="tiny"
+                style={{ color: "var(--accent-2)", cursor: "pointer" }}
+              >
+                ✓
+              </button>
+            )}
+            {(p.status === "joined" || p.status === "confirmed") && (
+              <button
+                onClick={() => act("withdrawn")}
+                className="tiny"
+                style={{ color: "var(--ink-3)", cursor: "pointer" }}
+              >
+                ✕
+              </button>
+            )}
+          </>
         )}
-        {(p.status === "joined" || p.status === "confirmed") && !loading && (
-          <button onClick={withdraw} className="text-red-400 hover:text-red-500" title="Withdraw">
-            <UserX className="w-4 h-4" />
-          </button>
-        )}
-        {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400" />}
       </div>
     </div>
   );
@@ -80,23 +94,21 @@ function ParticipantRow({
 
 export default function NightPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
   const [night, setNight] = useState<NightOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [topupNeeded, setTopupNeeded] = useState(false);
   const [spendLoading, setSpendLoading] = useState(false);
   const [spendForm, setSpendForm] = useState({ amount: "", description: "" });
-  const [topupNeeded, setTopupNeeded] = useState(false);
 
   const load = () => {
     setLoading(true);
-    Promise.all([
-      api.nightOuts.get(id),
-      api.nightOuts.topupNeeded(id),
-    ]).then(([n, topup]) => {
-      setNight(n);
-      setTopupNeeded(topup.needs_topup);
-    }).finally(() => setLoading(false));
+    Promise.all([api.nightOuts.get(id), api.nightOuts.topupNeeded(id)])
+      .then(([n, topup]) => {
+        setNight(n);
+        setTopupNeeded(topup.needs_topup);
+      })
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => { load(); }, [id]);
@@ -122,149 +134,180 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
 
   if (loading) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-violet-600" />
+      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Loader2 className="animate-spin" style={{ width: 32, height: 32, color: "var(--accent)" }} />
       </div>
     );
   }
 
   if (!night) {
-    return <div className="p-6 text-center text-zinc-500">Night out not found.</div>;
+    return <div style={{ padding: 24, textAlign: "center", color: "var(--ink-3)" }}>Night not found.</div>;
   }
 
-  const joinUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/join/${id}`;
   const activeParticipants = night.participants.filter(
     (p) => p.status !== "withdrawn" && p.status !== "balance_blocked"
   );
+  const confirmedCount = night.participants.filter((p) => p.status === "confirmed").length;
 
   return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href="/" className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Home
-        </Link>
-        <h1 className="text-2xl font-black leading-tight">{night.title}</h1>
-        <p className="text-violet-200 text-sm mt-0.5">by {night.organiser_name}</p>
-        <div className="mt-3 flex gap-2">
-          <Badge className="bg-white/20 text-white border-0">{night.status.replace("_", " ")}</Badge>
-          <Badge className="bg-white/20 text-white border-0">{night.participants.length} people</Badge>
-        </div>
-      </div>
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title={night.title}
+        back={
+          <Link href="/" className="tiny" style={{ color: "var(--ink-2)" }}>
+            ← home
+          </Link>
+        }
+        right={
+          <Pill>{night.status.replace("_", " ")}</Pill>
+        }
+      />
 
-      <div className="px-4 mt-5 flex flex-col gap-4">
-        {/* Pool balance card */}
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-zinc-500 font-semibold uppercase tracking-wide">Pool balance</p>
-                <p className="text-3xl font-black text-zinc-900 mt-0.5">
-                  {formatCents(night.pool_balance_cents)}
-                </p>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  target {formatCents(night.target_contribution_cents)} pp
-                </p>
-              </div>
-              <Wallet className="w-10 h-10 text-violet-200" />
+      <div className="page-scroll">
+        {/* Pool balance */}
+        <WireBox accent={!topupNeeded} warn={topupNeeded} style={{ textAlign: "center", padding: 16 }}>
+          <div className="tiny" style={{ marginBottom: 4 }}>
+            {topupNeeded ? "⚠ POOL LOW" : "POOL BALANCE"}
+          </div>
+          <div className="eur" style={{ fontSize: 36, color: topupNeeded ? "var(--accent)" : "var(--ink)" }}>
+            {formatCents(night.pool_balance_cents)}
+          </div>
+          <div className="muted">
+            target {formatCents(night.target_contribution_cents)} pp ·{" "}
+            {activeParticipants.length} people
+          </div>
+          {topupNeeded && (
+            <div className="muted" style={{ marginTop: 4, color: "var(--accent)" }}>
+              below threshold — time to top up!
             </div>
-            {topupNeeded && (
-              <div className="mt-3 flex items-center gap-2 p-2 bg-amber-50 rounded-lg border border-amber-200">
-                <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                <p className="text-xs text-amber-700 font-medium">
-                  Pool balance is low — time to top up!
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          )}
+        </WireBox>
 
-        {/* Quick actions */}
-        <div className="grid grid-cols-3 gap-2">
-          <Link href={`/night/${id}/plan`} className="contents">
-            <button className="flex flex-col items-center gap-1.5 p-3 bg-white rounded-xl border border-zinc-200 hover:bg-violet-50 transition-colors">
-              <Map className="w-6 h-6 text-violet-600" />
-              <span className="text-xs font-semibold text-zinc-700">Plan</span>
-            </button>
-          </Link>
-          <Link href={`/night/${id}/receipts`} className="contents">
-            <button className="flex flex-col items-center gap-1.5 p-3 bg-white rounded-xl border border-zinc-200 hover:bg-violet-50 transition-colors">
-              <Receipt className="w-6 h-6 text-violet-600" />
-              <span className="text-xs font-semibold text-zinc-700">Receipts</span>
-            </button>
-          </Link>
-          <Link href={`/night/${id}/settle`} className="contents">
-            <button className="flex flex-col items-center gap-1.5 p-3 bg-white rounded-xl border border-zinc-200 hover:bg-violet-50 transition-colors">
-              <BarChart2 className="w-6 h-6 text-violet-600" />
-              <span className="text-xs font-semibold text-zinc-700">Settle</span>
-            </button>
-          </Link>
+        {/* Quick nav */}
+        <div style={{ display: "flex", gap: 8 }}>
+          {[
+            { href: `/night/${id}/plan`, label: "🗺 Plan" },
+            { href: `/night/${id}/receipts`, label: "🧾 Receipts" },
+            { href: `/night/${id}/settle`, label: "💸 Settle" },
+            { href: `/night/${id}/chat`, label: "💬 Chat" },
+          ].map((item) => (
+            <Link key={item.href} href={item.href} style={{ flex: 1 }}>
+              <div
+                style={{
+                  border: "1.5px solid var(--ink)",
+                  borderRadius: 10,
+                  background: "var(--paper)",
+                  padding: "10px 4px",
+                  textAlign: "center",
+                  fontSize: 11,
+                  fontFamily: "var(--font-inter)",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  color: "var(--ink)",
+                }}
+              >
+                {item.label}
+              </div>
+            </Link>
+          ))}
         </div>
 
-        {/* Invite */}
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Invite friends</CardTitle></CardHeader>
-          <CardContent>
-            <div className="flex gap-2">
-              <input
-                readOnly
-                value={joinUrl}
-                className="flex-1 text-xs bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-2 text-zinc-600 truncate"
-              />
-              <Button size="sm" variant="outline" onClick={copyInvite}>
-                {copied ? <CheckCircle className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Roll call / participants */}
+        <WireBox>
+          <div
+            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}
+          >
+            <div className="tiny">ROLL CALL</div>
+            <Pill ok={confirmedCount === activeParticipants.length && activeParticipants.length > 0}>
+              {confirmedCount}/{activeParticipants.length} confirmed
+            </Pill>
+          </div>
+
+          {night.participants.length === 0 ? (
+            <p className="muted">No participants yet. Share the invite link!</p>
+          ) : (
+            night.participants.map((p) => (
+              <ParticipantRow key={p.id} p={p} nightId={id} onUpdate={load} />
+            ))
+          )}
+        </WireBox>
+
+        {/* Invite link */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 8 }}>INVITE LINK</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              readOnly
+              value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${id}`}
+              className="wire-input"
+              style={{ flex: 1, fontSize: 12 }}
+            />
+            <button
+              onClick={copyInvite}
+              className="wire-btn"
+              style={{ padding: "8px 14px", flexShrink: 0 }}
+            >
+              {copied ? (
+                <Check style={{ width: 16, height: 16, color: "var(--accent-2)" }} />
+              ) : (
+                <Copy style={{ width: 16, height: 16 }} />
+              )}
+            </button>
+          </div>
+        </WireBox>
 
         {/* Record spend */}
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Record pool spend</CardTitle></CardHeader>
-          <CardContent>
-            <form onSubmit={recordSpend} className="flex flex-col gap-2">
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="€ amount"
-                  value={spendForm.amount}
-                  onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
-                  className="w-28 text-sm bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-2 text-zinc-900"
-                />
-                <input
-                  placeholder="Description"
-                  value={spendForm.description}
-                  onChange={(e) => setSpendForm((f) => ({ ...f, description: e.target.value }))}
-                  className="flex-1 text-sm bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-2 text-zinc-900"
-                />
-              </div>
-              <Button type="submit" size="sm" disabled={spendLoading}>
-                {spendLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "Record"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        {/* Participants */}
-        <Card>
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm flex items-center gap-1.5">
-                <Users className="w-4 h-4" /> Participants ({activeParticipants.length})
-              </CardTitle>
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 8 }}>RECORD POOL SPEND</div>
+          <form onSubmit={recordSpend} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="€ amount"
+                value={spendForm.amount}
+                onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
+                className="wire-input"
+                style={{ width: 100 }}
+              />
+              <input
+                placeholder="Description (e.g. Bar Brouw)"
+                value={spendForm.description}
+                onChange={(e) => setSpendForm((f) => ({ ...f, description: e.target.value }))}
+                className="wire-input"
+                style={{ flex: 1 }}
+              />
             </div>
-          </CardHeader>
-          <CardContent>
-            {night.participants.length === 0 ? (
-              <p className="text-sm text-zinc-400">No participants yet. Share the invite link!</p>
-            ) : (
-              night.participants.map((p) => (
-                <ParticipantRow key={p.id} p={p} nightId={id} onUpdate={load} />
-              ))
+            <WireBtn type="submit" disabled={spendLoading} small>
+              {spendLoading ? (
+                <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
+              ) : (
+                "Record spend"
+              )}
+            </WireBtn>
+          </form>
+        </WireBox>
+
+        {/* Pool breakdown */}
+        <WireBox dashed>
+          <div className="tiny" style={{ marginBottom: 6 }}>POOL SUMMARY</div>
+          <KV label="Pool balance" value={formatCents(night.pool_balance_cents)} />
+          <KV
+            label="Target (all in)"
+            value={formatCents(
+              night.target_contribution_cents * activeParticipants.length
             )}
-          </CardContent>
-        </Card>
+          />
+          <WireHr />
+          <KV
+            label="Threshold X"
+            value={formatCents(night.low_balance_threshold_cents)}
+          />
+          <p className="muted" style={{ marginTop: 6 }}>
+            Pool drops below threshold → top-up prompt sent to all friends.
+          </p>
+        </WireBox>
       </div>
     </main>
   );

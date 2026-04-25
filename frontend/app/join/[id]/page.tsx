@@ -1,33 +1,45 @@
 "use client";
 
-import { use, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ChevronLeft, Loader2, AlertTriangle } from "lucide-react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { Loader2 } from "lucide-react";
+import { api, type NightOut } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { WireBox, Pill, WireBtn, WireAvatar, WireTopBar, WireInput, WireHr } from "@/components/ui/wire";
+
+const VIBES = ["dinner", "cocktails", "bar", "dancing", "club", "chill", "live music", "late"];
 
 export default function JoinPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
+  const [night, setNight] = useState<NightOut | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<{ message: string; balance_cents?: number; required_cents?: number } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    balance_cents?: number;
+    required_cents?: number;
+  } | null>(null);
   const [success, setSuccess] = useState<{ bunq_me_url: string; name: string } | null>(null);
 
+  const [rsvp, setRsvp] = useState<"yes" | "maybe" | "no">("yes");
+  const [selectedVibes, setSelectedVibes] = useState<string[]>(["dinner", "cocktails"]);
   const [form, setForm] = useState({
     name: "",
     email: "",
     user_id: `user_${Math.random().toString(36).slice(2, 8)}`,
     bunq_monetary_account_id: "",
-    preferences: {
-      location: "",
-      activities: "",
-      dietary: "",
-    },
+    location: "",
+    dietary: "",
   });
+
+  useEffect(() => {
+    api.nightOuts.get(id).then(setNight).catch(() => null);
+  }, [id]);
+
+  function toggleVibe(v: string) {
+    setSelectedVibes((cur) =>
+      cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]
+    );
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,16 +48,22 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
     setError(null);
     try {
       const participant = await api.participants.join(id, {
-        ...form,
+        name: form.name,
+        email: form.email,
+        user_id: form.user_id,
+        bunq_monetary_account_id: form.bunq_monetary_account_id,
         preferences: {
-          location: form.preferences.location,
-          activities: form.preferences.activities.split(",").map((s) => s.trim()).filter(Boolean),
-          dietary: form.preferences.dietary,
+          location: form.location,
+          activities: selectedVibes,
+          dietary: form.dietary,
         },
       });
       setSuccess({ bunq_me_url: participant.bunq_me_url ?? "", name: participant.name });
     } catch (err: unknown) {
-      const apiErr = err as { status?: number; detail?: { message?: string; balance_cents?: number; required_cents?: number } };
+      const apiErr = err as {
+        status?: number;
+        detail?: { message?: string; balance_cents?: number; required_cents?: number };
+      };
       if (apiErr?.status === 402 && apiErr?.detail) {
         setError({
           message: apiErr.detail.message ?? "Insufficient balance",
@@ -62,124 +80,221 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
 
   if (success) {
     return (
-      <main className="flex flex-col flex-1 pb-8 px-4 pt-12">
-        <div className="text-center">
-          <div className="text-5xl mb-4">🎉</div>
-          <h1 className="text-2xl font-black text-zinc-900">You&apos;re in!</h1>
-          <p className="text-zinc-500 mt-2 text-sm">Pay your share to join the pool, {success.name}.</p>
+      <main className="flex flex-col flex-1">
+        <WireTopBar title="You're in!" />
+        <div
+          className="page-scroll"
+          style={{ alignItems: "center", textAlign: "center", paddingTop: 32 }}
+        >
+          <div style={{ fontSize: 52 }}>🎉</div>
+          <div
+            style={{
+              fontFamily: "var(--font-caveat)",
+              fontSize: 28,
+              fontWeight: 700,
+              marginTop: 8,
+            }}
+          >
+            Welcome, {success.name}!
+          </div>
+          <p className="muted" style={{ marginTop: 6, marginBottom: 20 }}>
+            Pay your share to join the pool.
+          </p>
+
           {success.bunq_me_url && (
-            <a href={success.bunq_me_url} target="_blank" rel="noopener noreferrer">
-              <Button size="lg" className="w-full mt-6">
-                Pay via Bunq.me →
-              </Button>
-            </a>
+            <WireBox accent style={{ width: "100%", textAlign: "center", padding: 16 }}>
+              <div className="tiny" style={{ marginBottom: 6 }}>
+                PAY YOUR SHARE
+              </div>
+              <div
+                className="eur"
+                style={{ fontSize: 26, color: "var(--accent)", marginBottom: 8 }}
+              >
+                {night ? formatCents(night.target_contribution_cents) : ""}
+              </div>
+              <a href={success.bunq_me_url} target="_blank" rel="noopener noreferrer">
+                <WireBtn primary full>
+                  Pay via Bunq.me →
+                </WireBtn>
+              </a>
+            </WireBox>
           )}
-          <Link href={`/night/${id}`}>
-            <Button variant="ghost" className="w-full mt-3 text-zinc-500">
-              View night out
-            </Button>
-          </Link>
+
+          <div style={{ marginTop: 12, width: "100%" }}>
+            <Link href={`/night/${id}`}>
+              <WireBtn ghost full>
+                View night out dashboard
+              </WireBtn>
+            </Link>
+          </div>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href={`/night/${id}`} className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Back
-        </Link>
-        <h1 className="text-2xl font-black">Join the night</h1>
-        <p className="text-violet-200 text-sm mt-1">Tell us about yourself and your preferences.</p>
-      </div>
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title="Join the night"
+        back={
+          <Link href={`/night/${id}`} className="tiny" style={{ color: "var(--ink-2)" }}>
+            ← back
+          </Link>
+        }
+      />
 
-      {error && (
-        <div className="mx-4 mt-4 p-4 bg-red-50 border border-red-200 rounded-xl flex gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-red-700 text-sm">{error.message}</p>
-            {error.balance_cents !== undefined && (
-              <p className="text-xs text-red-500 mt-1">
-                Your balance: {formatCents(error.balance_cents)} · Required: {formatCents(error.required_cents ?? 0)}
-              </p>
-            )}
-            <p className="text-xs text-red-500 mt-1">Top up your Bunq account and try again.</p>
+      <form onSubmit={submit} className="page-scroll">
+        {/* Invite banner */}
+        {night && (
+          <WireBox accent>
+            <div className="tiny" style={{ marginBottom: 4 }}>
+              YOU&apos;RE INVITED
+            </div>
+            <div
+              style={{ fontFamily: "var(--font-caveat)", fontSize: 20, fontWeight: 700 }}
+            >
+              {night.title}
+            </div>
+            <div className="muted">
+              Hosted by {night.organiser_name} · {formatCents(night.target_contribution_cents)}{" "}
+              per person
+            </div>
+          </WireBox>
+        )}
+
+        {/* Balance gate error */}
+        {error && (
+          <WireBox warn>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <span style={{ fontSize: 20 }}>🚧</span>
+              <div>
+                <div
+                  style={{
+                    fontFamily: "var(--font-caveat)",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    color: "var(--accent)",
+                  }}
+                >
+                  Balance too low
+                </div>
+                <p className="muted">{error.message}</p>
+                {error.balance_cents !== undefined && (
+                  <>
+                    <WireHr />
+                    <div className="kv">
+                      <span>Your Bunq balance</span>
+                      <span className="eur">{formatCents(error.balance_cents)}</span>
+                    </div>
+                    <div className="kv">
+                      <span>Required (min)</span>
+                      <span className="eur">{formatCents(error.required_cents ?? 0)}</span>
+                    </div>
+                  </>
+                )}
+                <p className="muted" style={{ marginTop: 6 }}>
+                  Top up your Bunq account and try again.
+                </p>
+              </div>
+            </div>
+          </WireBox>
+        )}
+
+        {/* About you */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 10 }}>ABOUT YOU</div>
+
+          <WireInput
+            label="Your name"
+            placeholder="Full name"
+            value={form.name}
+            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+            required
+          />
+          <div style={{ marginTop: 10 }}>
+            <WireInput
+              label="Email (optional)"
+              type="email"
+              placeholder="for notifications"
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+            />
           </div>
-        </div>
-      )}
+        </WireBox>
 
-      <form onSubmit={submit} className="px-4 mt-5 flex flex-col gap-4">
-        <Card>
-          <CardHeader><CardTitle>About you</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Your name *</label>
-              <Input
-                placeholder="Full name"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                required
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Email (optional)</label>
-              <Input
-                type="email"
-                placeholder="for notifications"
-                value={form.email}
-                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">
-                Bunq monetary account ID (optional)
-              </label>
-              <Input
-                placeholder="e.g. 12345"
-                value={form.bunq_monetary_account_id}
-                onChange={(e) => setForm((f) => ({ ...f, bunq_monetary_account_id: e.target.value }))}
-              />
-              <p className="text-xs text-zinc-400 mt-1">
-                Needed for balance check. Leave blank to use mock balance.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        {/* RSVP */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 8 }}>CAN YOU MAKE IT?</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Pill active={rsvp === "yes"} onClick={() => setRsvp("yes")}>
+              ✓ Yes
+            </Pill>
+            <Pill active={rsvp === "maybe"} onClick={() => setRsvp("maybe")}>
+              Maybe
+            </Pill>
+            <Pill active={rsvp === "no"} onClick={() => setRsvp("no")}>
+              Can&apos;t make it
+            </Pill>
+          </div>
+        </WireBox>
 
-        <Card>
-          <CardHeader><CardTitle>Preferences</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Preferred area / neighbourhood</label>
-              <Input
-                placeholder="e.g. Leidseplein, city centre"
-                value={form.preferences.location}
-                onChange={(e) => setForm((f) => ({ ...f, preferences: { ...f.preferences, location: e.target.value } }))}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Activities (comma-separated)</label>
-              <Input
-                placeholder="e.g. cocktails, live music, dancing"
-                value={form.preferences.activities}
-                onChange={(e) => setForm((f) => ({ ...f, preferences: { ...f.preferences, activities: e.target.value } }))}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Dietary requirements</label>
-              <Input
-                placeholder="e.g. vegetarian, gluten-free"
-                value={form.preferences.dietary}
-                onChange={(e) => setForm((f) => ({ ...f, preferences: { ...f.preferences, dietary: e.target.value } }))}
-              />
-            </div>
-          </CardContent>
-        </Card>
+        {/* Vibes */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 8 }}>VIBES</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {VIBES.map((v) => (
+              <Pill
+                key={v}
+                active={selectedVibes.includes(v)}
+                onClick={() => toggleVibe(v)}
+              >
+                {v}
+              </Pill>
+            ))}
+          </div>
+        </WireBox>
 
-        <Button type="submit" size="lg" disabled={loading} className="w-full mt-2">
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Join Night Out"}
-        </Button>
+        {/* Starting area */}
+        <WireBox>
+          <WireInput
+            label="STARTING FROM (neighbourhood)"
+            placeholder="e.g. De Pijp, city centre"
+            value={form.location}
+            onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+          />
+          <div style={{ marginTop: 10 }}>
+            <WireInput
+              label="DIETARY / NOTES (optional)"
+              placeholder="vegetarian, gluten-free…"
+              value={form.dietary}
+              onChange={(e) => setForm((f) => ({ ...f, dietary: e.target.value }))}
+            />
+          </div>
+        </WireBox>
+
+        {/* Advanced */}
+        <WireBox dashed>
+          <div className="tiny" style={{ marginBottom: 6 }}>BUNQ ACCOUNT (optional)</div>
+          <WireInput
+            placeholder="Monetary account ID for balance check"
+            value={form.bunq_monetary_account_id}
+            onChange={(e) => setForm((f) => ({ ...f, bunq_monetary_account_id: e.target.value }))}
+          />
+          <p className="muted" style={{ marginTop: 6 }}>
+            Leave blank to use mock balance in sandbox mode.
+          </p>
+        </WireBox>
+
+        <WireBtn primary full type="submit" disabled={loading} style={{ marginTop: 4 }}>
+          {loading ? (
+            <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
+          ) : (
+            <>
+              Confirm & pay{" "}
+              {night ? formatCents(night.target_contribution_cents) : ""}
+            </>
+          )}
+        </WireBtn>
       </form>
     </main>
   );

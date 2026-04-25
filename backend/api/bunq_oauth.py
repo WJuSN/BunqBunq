@@ -27,12 +27,15 @@ _CALLBACK_PATH = "/api/bunq/callback"
 
 @router.get("/status")
 def bunq_status():
+    redirect_uri = f"{settings.app_base_url}{_CALLBACK_PATH}"
+    state = settings.frontend_url
+    oauth_url = build_auth_url(redirect_uri=redirect_uri, state=state) if _has_credentials() else None
     return {
         "credentials_configured": _has_credentials(),
         "environment": settings.bunq_environment,
         "client_id": settings.bunq_client_id[:12] + "…" if settings.bunq_client_id else None,
         "token_present": bool(_get_token()),
-        "auth_url": f"{settings.app_base_url}/api/bunq/auth-url",
+        "auth_url": oauth_url,
     }
 
 

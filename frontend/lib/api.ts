@@ -123,6 +123,11 @@ export const api = {
       }),
     topupNeeded: (id: string) =>
       req<{ needs_topup: boolean }>(`/api/night-outs/${id}/topup-needed`),
+    executeSettlement: (id: string) =>
+      req<{ status: string; results: { name: string; status: string; amount_cents: number; payment_id?: string }[]; total_refunded_cents: number }>(
+        `/api/night-outs/${id}/settlement/execute`,
+        { method: "POST" },
+      ),
     generatePlan: (id: string, body: unknown) =>
       req<{ plan: Plan; version: number }>(`/api/night-outs/${id}/plan`, {
         method: "POST",

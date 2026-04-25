@@ -13,18 +13,18 @@ from typing import Any
 import anthropic
 
 from config import settings
-from services.maps_service import search_venues
+from services.maps_service import search_venues, get_travel_time_minutes
 
 log = logging.getLogger(__name__)
 
-_client: anthropic.Anthropic | None = None
+_async_client: anthropic.AsyncAnthropic | None = None
 
 
-def get_client() -> anthropic.Anthropic:
-    global _client
-    if _client is None:
-        _client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-    return _client
+def get_client() -> anthropic.AsyncAnthropic:
+    global _async_client
+    if _async_client is None:
+        _async_client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+    return _async_client
 
 
 # ── Tool definitions ──────────────────────────────────────────────────────────
@@ -93,8 +93,11 @@ async def _handle_tool(tool_name: str, tool_input: dict) -> Any:
             max_results=tool_input.get("max_results", 5),
         )
     if tool_name == "get_travel_time":
-        # Mock: always return 12 minutes
-        return {"minutes": 12, "mode": "walking"}
+        minutes = get_travel_time_minutes(
+            tool_input.get("origin_place_id", ""),
+            tool_input.get("destination_place_id", ""),
+        )
+        return {"minutes": minutes, "mode": "walking"}
     if tool_name == "parse_receipt":
         return _mock_parse_receipt(tool_input.get("ocr_text", ""))
     return {}
@@ -129,13 +132,15 @@ async def _run_agent_loop(
     conversation = list(messages)
 
     for _ in range(max_iterations):
-        resp = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=4096,
-            system=system,
-            tools=tools,
-            messages=conversation,
-        )
+        create_kwargs: dict = {
+            "model": "claude-sonnet-4-6",
+            "max_tokens": 4096,
+            "system": system,
+            "messages": conversation,
+        }
+        if tools:
+            create_kwargs["tools"] = tools
+        resp = await client.messages.create(**create_kwargs)
 
         # Collect text and tool use blocks
         text_blocks = []

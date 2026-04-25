@@ -41,7 +41,8 @@ async def bunq_webhook(
         raise HTTPException(401, "Invalid signature")
 
     try:
-        payload = await request.json()
+        import json as _json
+        payload = _json.loads(body)
     except Exception:
         raise HTTPException(400, "Invalid JSON")
 

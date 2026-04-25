@@ -2,36 +2,48 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, Loader2, Sparkles, MapPin, Clock, ExternalLink } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api, type Plan, type PlanEvent } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import {
+  WireBox, WireBtn, WireTopBar, WireInput, WireHr, WireBubble,
+} from "@/components/ui/wire";
 
-function EventCard({ event }: { event: PlanEvent }) {
+function EventCard({ event, index }: { event: PlanEvent; index: number }) {
   return (
-    <div className="border border-zinc-100 rounded-xl p-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <Clock className="w-3.5 h-3.5 text-violet-500" />
-            <span className="text-xs font-bold text-violet-600">{event.time}</span>
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{event.venue_type}</Badge>
+    <div
+      style={{
+        borderBottom: "1px solid var(--paper-3)",
+        paddingBottom: 10,
+        marginBottom: 10,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div style={{ flex: 1 }}>
+          <div
+            style={{
+              fontFamily: "var(--font-caveat)",
+              fontSize: 16,
+              fontWeight: 700,
+              color: "var(--ink)",
+            }}
+          >
+            {String.fromCharCode(9312 + index)} {event.venue_name}
           </div>
-          <h3 className="font-bold text-zinc-900">{event.venue_name}</h3>
-          <div className="flex items-center gap-1 mt-0.5">
-            <MapPin className="w-3 h-3 text-zinc-400" />
-            <span className="text-xs text-zinc-500">{event.address}</span>
+          <div className="muted" style={{ marginTop: 2 }}>
+            {event.time} · {event.venue_type} · {event.address}
           </div>
           {event.notes && (
-            <p className="text-xs text-zinc-400 mt-1 italic">{event.notes}</p>
+            <div className="muted" style={{ marginTop: 2, fontStyle: "italic" }}>
+              {event.notes}
+            </div>
           )}
         </div>
-        <div className="text-right flex-shrink-0">
-          <p className="text-sm font-bold text-zinc-900">{formatCents(event.estimated_spend_pp_cents)}</p>
-          <p className="text-[10px] text-zinc-400">per person</p>
+        <div style={{ textAlign: "right", flexShrink: 0, marginLeft: 8 }}>
+          <div className="eur" style={{ fontSize: 15 }}>
+            {formatCents(event.estimated_spend_pp_cents)}
+          </div>
+          <div className="muted">pp</div>
         </div>
       </div>
       {event.maps_url && (
@@ -39,9 +51,16 @@ function EventCard({ event }: { event: PlanEvent }) {
           href={event.maps_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1 mt-2 text-xs text-violet-600 hover:text-violet-700"
+          className="tiny"
+          style={{
+            marginTop: 6,
+            display: "inline-block",
+            color: "var(--accent-2)",
+            textDecoration: "underline",
+            cursor: "pointer",
+          }}
         >
-          <ExternalLink className="w-3 h-3" /> Open in Maps
+          open in maps ↗
         </a>
       )}
     </div>
@@ -55,12 +74,15 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
-
   const [form, setForm] = useState({ city: "Amsterdam", extra_notes: "" });
 
   useEffect(() => {
-    api.nightOuts.getPlan(id)
-      .then(({ plan, version }) => { setPlan(plan); setVersion(version); })
+    api.nightOuts
+      .getPlan(id)
+      .then(({ plan, version }) => {
+        setPlan(plan);
+        setVersion(version);
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -80,111 +102,193 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
   }
 
   return (
-    <main className="flex flex-col flex-1 pb-8">
-      <div className="bg-violet-600 text-white px-5 pt-10 pb-6">
-        <Link href={`/night/${id}`} className="flex items-center gap-1 text-violet-200 text-sm mb-4">
-          <ChevronLeft className="w-4 h-4" /> Dashboard
-        </Link>
-        <h1 className="text-2xl font-black">AI-Generated Plan</h1>
-        <p className="text-violet-200 text-sm mt-1">
-          {version > 0 ? `Version ${version}` : "No plan yet — generate one below"}
-        </p>
-      </div>
+    <main className="flex flex-col flex-1">
+      <WireTopBar
+        title="Tonight's plan"
+        back={
+          <Link href={`/night/${id}`} className="tiny" style={{ color: "var(--ink-2)" }}>
+            ← back
+          </Link>
+        }
+        right={
+          version > 0 ? (
+            <span className="tiny" style={{ color: "var(--ink-3)" }}>
+              v{version}
+            </span>
+          ) : null
+        }
+      />
 
-      <div className="px-4 mt-5 flex flex-col gap-4">
-        {/* Generate form */}
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Generate itinerary</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">City</label>
-              <Input
-                value={form.city}
-                onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                placeholder="Amsterdam"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-zinc-600 mb-1 block">Extra notes (optional)</label>
-              <Input
-                value={form.extra_notes}
-                onChange={(e) => setForm((f) => ({ ...f, extra_notes: e.target.value }))}
-                placeholder="e.g. avoid clubs, prefer outdoor"
-              />
-            </div>
-            {error && <p className="text-red-600 text-xs">{error}</p>}
-            <Button onClick={generatePlan} disabled={generating}>
-              {generating ? (
-                <><Loader2 className="w-4 h-4 animate-spin" /> Generating…</>
-              ) : (
-                <><Sparkles className="w-4 h-4" /> Generate with AI</>
-              )}
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="page-scroll">
+        {/* Agent intro bubble */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <WireBubble from="agent">
+            {plan
+              ? `Here's plan A for ${plan.city || form.city}:`
+              : "Tell me where, and I'll plan the perfect night out."}
+          </WireBubble>
+        </div>
 
-        {/* Plan display */}
-        {loading && (
-          <div className="flex justify-center py-8">
-            <Loader2 className="w-6 h-6 animate-spin text-violet-600" />
+        {/* Map sketch (decorative when plan exists) */}
+        {plan && plan.events.length > 0 && (
+          <div className="map-sketch" style={{ height: 110, borderRadius: 10 }}>
+            <svg
+              width="100%"
+              height="100%"
+              viewBox="0 0 280 110"
+              style={{ position: "absolute", inset: 0 }}
+            >
+              <path
+                d="M 30 25 Q 100 40 150 60 T 250 90"
+                stroke="var(--accent)"
+                strokeWidth="2.5"
+                strokeDasharray="5 4"
+                fill="none"
+              />
+              {plan.events.slice(0, 3).map((_, i) => {
+                const pts = [
+                  [30, 25],
+                  [150, 60],
+                  [250, 90],
+                ];
+                const [cx, cy] = pts[i] ?? pts[0];
+                return (
+                  <g key={i}>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r="7"
+                      fill="var(--accent)"
+                      stroke="var(--ink)"
+                      strokeWidth="1.5"
+                    />
+                    <text
+                      x={cx}
+                      y={cy + 4}
+                      textAnchor="middle"
+                      fontSize="8"
+                      fontFamily="var(--font-caveat)"
+                      fill="#fff"
+                      fontWeight="700"
+                    >
+                      {i + 1}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
           </div>
         )}
 
-        {plan && !loading && (
+        {/* Plan summary */}
+        {loading ? (
+          <div style={{ textAlign: "center", padding: 24 }}>
+            <Loader2 className="animate-spin mx-auto" style={{ width: 24, height: 24, color: "var(--accent)" }} />
+          </div>
+        ) : plan ? (
           <>
-            <Card>
-              <CardContent className="pt-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h2 className="font-black text-lg text-zinc-900">{plan.title}</h2>
-                    <p className="text-xs text-zinc-500">{plan.city} · {plan.date ?? "Date TBD"}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-zinc-400">est. total pp</p>
-                    <p className="text-lg font-bold text-violet-600">
-                      {formatCents(plan.estimated_total_per_person_cents)}
-                    </p>
-                  </div>
-                </div>
-                {plan.highlights && (
-                  <p className="text-sm text-zinc-600 mt-3 leading-relaxed border-t border-zinc-100 pt-3">
-                    {plan.highlights}
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+            <WireBox accent>
+              <div
+                style={{
+                  fontFamily: "var(--font-caveat)",
+                  fontSize: 20,
+                  fontWeight: 700,
+                }}
+              >
+                {plan.title}
+              </div>
+              <div className="muted">{plan.city}</div>
+              {plan.highlights && (
+                <p style={{ fontSize: 13, marginTop: 6, color: "var(--ink-2)" }}>
+                  {plan.highlights}
+                </p>
+              )}
+              <WireHr />
+              <div className="kv">
+                <span className="tiny">EST. TOTAL PP</span>
+                <span className="eur" style={{ fontSize: 18, color: "var(--accent)" }}>
+                  {formatCents(plan.estimated_total_per_person_cents)}
+                </span>
+              </div>
+            </WireBox>
 
             {plan.events.length > 0 && (
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Itinerary</CardTitle></CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  {plan.events
-                    .sort((a, b) => a.order - b.order)
-                    .map((event, i) => <EventCard key={i} event={event} />)}
-                </CardContent>
-              </Card>
+              <WireBox>
+                <div className="tiny" style={{ marginBottom: 10 }}>ITINERARY</div>
+                {plan.events
+                  .sort((a, b) => a.order - b.order)
+                  .map((event, i) => (
+                    <EventCard key={i} event={event} index={i} />
+                  ))}
+              </WireBox>
             )}
 
             {plan.booking_links && plan.booking_links.length > 0 && (
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Booking links</CardTitle></CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {plan.booking_links.map((link, i) => (
-                    <a
-                      key={i}
-                      href={link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sm text-violet-600 flex items-center gap-1 hover:underline"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" /> {link}
-                    </a>
-                  ))}
-                </CardContent>
-              </Card>
+              <WireBox dashed>
+                <div className="tiny" style={{ marginBottom: 6 }}>BOOKING LINKS</div>
+                {plan.booking_links.map((link, i) => (
+                  <a
+                    key={i}
+                    href={link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: "block",
+                      fontSize: 12,
+                      color: "var(--accent-2)",
+                      marginBottom: 4,
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    ↗ {link}
+                  </a>
+                ))}
+              </WireBox>
             )}
           </>
-        )}
+        ) : null}
+
+        {/* Generate form */}
+        <WireBox>
+          <div className="tiny" style={{ marginBottom: 10 }}>
+            {plan ? "REGENERATE PLAN" : "GENERATE PLAN"}
+          </div>
+          <WireInput
+            label="CITY"
+            value={form.city}
+            onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+            placeholder="Amsterdam"
+          />
+          <div style={{ marginTop: 10 }}>
+            <WireInput
+              label="EXTRA NOTES"
+              value={form.extra_notes}
+              onChange={(e) => setForm((f) => ({ ...f, extra_notes: e.target.value }))}
+              placeholder="e.g. avoid clubs, prefer outdoor"
+            />
+          </div>
+          {error && (
+            <p style={{ color: "var(--accent)", fontSize: 12, marginTop: 6 }}>{error}</p>
+          )}
+        </WireBox>
+
+        <WireBtn primary full onClick={generatePlan} disabled={generating}>
+          {generating ? (
+            <>
+              <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
+              Generating plan…
+            </>
+          ) : (
+            <>✨ Generate with AI</>
+          )}
+        </WireBtn>
+
+        <WireBox dashed>
+          <p className="muted">
+            Planner reads everyone&apos;s prefs (location + vibes) then picks 3 venues via AI.
+            Budget is drawn from the pool.
+          </p>
+        </WireBox>
       </div>
     </main>
   );
