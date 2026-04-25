@@ -1,25 +1,41 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-background: #000000;
+  --color-foreground: #ffffff;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
 :root {
-  /* Paper palette */
-  --paper: #f6f2e8;
-  --paper-2: #ede7d7;
-  --paper-3: #e5ddc8;
+  /* Bunq dark palette */
+  --paper:        #000000;
+  --paper-2:      #1C1C1E;
+  --paper-3:      #2A2A2A;
 
   /* Ink */
-  --ink: #1a1a1a;
-  --ink-2: #4a4a4a;
-  --ink-3: #8a8a8a;
+  --ink:          #ffffff;
+  --ink-2:        #7A7A7A;
+  --ink-3:        #555555;
 
-  /* Accent (bunq orange) */
-  --accent: #e85d2c;
-  --accent-soft: #fde3d4;
-  --accent-2: #2a8f7a;
-  --teal-soft: #cfe6df;
+  /* Bunq primary */
+  --accent:       #2CC263;
+  --accent-soft:  #1B4D35;
+  --accent-2:     #4A8FF5;
+  --teal-soft:    #0D1F3C;
 
-  /* Fonts (set by layout) */
-  --font-caveat: 'Caveat', cursive;
-  --font-inter: 'Inter', system-ui, sans-serif;
+  /* Borders */
+  --border:       #2C2C2E;
+  --surface:      #1C1C1E;
+  --surface-2:    #2A2A2A;
+
+  /* Fonts */
+  --font-inter:   var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-caveat:  var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 
 body {
@@ -27,60 +43,61 @@ body {
   color: var(--ink);
   font-family: var(--font-inter);
   min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* ── Wire box ──────────────────────────────────── */
 .wire-box {
-  border: 1.8px solid var(--ink);
-  border-radius: 10px;
-  background: var(--paper);
-  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 14px 16px;
+  border: none;
 }
 .wire-box.accent {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border: 1px solid #2CC26340;
 }
 .wire-box.teal {
   background: var(--teal-soft);
-  border-color: var(--accent-2);
+  border: 1px solid #4A8FF540;
 }
 .wire-box.dashed {
-  border-style: dashed;
-  border-color: var(--ink-3);
+  background: var(--surface);
+  border: 1px dashed var(--border);
 }
 .wire-box.warn {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: #2D1500;
+  border: 1px solid #E0780040;
 }
 
 /* ── Pill ──────────────────────────────────────── */
 .pill {
   display: inline-flex;
   align-items: center;
-  border: 1.5px solid var(--ink);
   border-radius: 999px;
-  padding: 3px 11px;
+  padding: 4px 12px;
   font-size: 12px;
   font-family: var(--font-inter);
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--surface-2);
+  color: var(--ink-2);
   cursor: pointer;
   user-select: none;
   transition: background 0.12s, color 0.12s;
+  border: none;
+  font-weight: 500;
 }
 .pill.active {
-  background: var(--ink);
-  color: var(--paper);
+  background: #2CC26320;
+  color: var(--accent);
 }
 .pill.ok {
-  background: var(--teal-soft);
-  border-color: var(--accent-2);
-  color: var(--accent-2);
+  background: #2CC26320;
+  color: var(--accent);
 }
 .pill.warn-pill {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: #E0780020;
+  color: #E07800;
 }
 
 /* ── Buttons ───────────────────────────────────── */
@@ -89,97 +106,101 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  padding: 9px 20px;
-  font-size: 14px;
+  border: none;
+  border-radius: 16px;
+  padding: 14px 20px;
+  font-size: 15px;
   font-family: var(--font-inter);
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.12s, transform 0.08s;
-  background: var(--paper);
+  transition: opacity 0.12s, transform 0.08s, background 0.12s;
+  background: var(--surface-2);
   color: var(--ink);
+  line-height: 1;
 }
 .wire-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 .wire-btn.primary {
   background: var(--accent);
   color: #fff;
-  border-color: var(--ink);
 }
 .wire-btn.primary:active {
   transform: scale(0.97);
+  background: #25A854;
 }
 .wire-btn.ghost {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--ink-3);
+  background: var(--surface);
   color: var(--ink-2);
 }
+.wire-btn.ghost:active {
+  background: var(--surface-2);
+}
 .wire-btn.small {
-  font-size: 11px;
-  padding: 4px 12px;
+  font-size: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
 }
 .wire-btn.full {
   width: 100%;
 }
 .wire-btn.teal {
-  background: var(--teal-soft);
-  border-color: var(--accent-2);
+  background: #4A8FF520;
   color: var(--accent-2);
 }
 
 /* ── Avatar ────────────────────────────────────── */
 .wire-avatar {
   border-radius: 50%;
-  border: 1.5px solid var(--ink);
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
   font-family: var(--font-inter);
   flex-shrink: 0;
-  background: #e8d8c4;
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 /* ── Chat bubble ───────────────────────────────── */
 .wire-bubble {
-  border-radius: 14px;
-  padding: 8px 12px;
+  border-radius: 16px;
+  padding: 10px 14px;
   max-width: 82%;
   font-size: 13px;
-  line-height: 1.45;
-  border: 1.5px solid var(--ink);
+  line-height: 1.5;
 }
 .wire-bubble.agent {
   background: var(--teal-soft);
   align-self: flex-start;
-  border-color: var(--accent-2);
+  border: 1px solid #4A8FF530;
+  color: #A8C8FF;
 }
 .wire-bubble.user {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   align-self: flex-end;
-  border-color: var(--accent);
+  color: var(--ink);
 }
 
 /* ── Typography helpers ────────────────────────── */
 .caveat {
-  font-family: var(--font-caveat);
+  font-family: var(--font-geist-sans);
+  font-weight: 700;
 }
 .tiny {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
   text-transform: uppercase;
   font-family: var(--font-inter);
 }
 .muted {
-  font-size: 11px;
-  color: var(--ink-3);
+  font-size: 13px;
+  color: var(--ink-2);
   font-family: var(--font-inter);
+  line-height: 1.4;
 }
 .eur {
   font-family: var(--font-inter);
@@ -192,18 +213,18 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 3px 0;
-  font-size: 13px;
+  padding: 5px 0;
+  font-size: 14px;
   font-family: var(--font-inter);
+  color: var(--ink);
 }
 
 /* ── Stat tile ─────────────────────────────────── */
 .stat-tile {
   flex: 1;
-  background: var(--paper-2);
-  border: 1.5px solid var(--ink);
-  border-radius: 8px;
-  padding: 8px;
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 12px;
   text-align: center;
 }
 .stat-tile .num {
@@ -214,58 +235,58 @@ body {
   line-height: 1.2;
 }
 .stat-tile .lbl {
-  font-size: 10px;
-  color: var(--ink-3);
+  font-size: 11px;
+  color: var(--ink-2);
   margin-top: 2px;
   font-family: var(--font-inter);
 }
 
 /* ── Map sketch ────────────────────────────────── */
 .map-sketch {
-  background: linear-gradient(135deg, #e0dcc8 0%, #d4d0ba 50%, #ccc8b0 100%);
+  background: linear-gradient(135deg, #0a0f1a 0%, #0d1829 50%, #0a1220 100%);
   position: relative;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 /* ── Night card (home list) ────────────────────── */
 .night-card {
-  border: 1.8px solid var(--ink);
-  border-radius: 12px;
-  background: var(--paper);
-  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 14px 16px;
   cursor: pointer;
-  transition: transform 0.1s, box-shadow 0.1s;
+  transition: background 0.15s, transform 0.1s;
   display: block;
   text-decoration: none;
   color: inherit;
 }
-.night-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 3px 3px 0 var(--ink);
+.night-card:active {
+  background: #252525;
+  transform: scale(0.99);
 }
 
 /* ── Divider line ──────────────────────────────── */
 .wire-hr {
-  height: 1.5px;
-  background: var(--ink-3);
+  height: 1px;
+  background: var(--border);
   border: none;
-  border-radius: 999px;
-  margin: 6px 0;
+  border-radius: 0;
+  margin: 8px 0;
 }
 
 /* ── Input ─────────────────────────────────────── */
 .wire-input {
   width: 100%;
-  border: 1.8px solid var(--ink);
-  border-radius: 8px;
-  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
   color: var(--ink);
-  padding: 8px 12px;
-  font-size: 14px;
+  padding: 12px 14px;
+  font-size: 15px;
   font-family: var(--font-inter);
   outline: none;
   transition: border-color 0.15s;
+  -webkit-appearance: none;
 }
 .wire-input:focus {
   border-color: var(--accent);
@@ -276,7 +297,7 @@ body {
 
 /* ── Bottom safe area padding ──────────────────── */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 16px);
+  padding-bottom: env(safe-area-inset-bottom, 24px);
 }
 
 /* ── Page scroll container ─────────────────────── */
@@ -294,10 +315,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 10px;
-  border-bottom: 1.5px solid var(--ink);
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
   background: var(--paper);
   position: sticky;
   top: 0;
   z-index: 10;
 }
+
+/* ── Scrollbar hiding ──────────────────────────── */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }

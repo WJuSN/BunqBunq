@@ -117,12 +117,12 @@ export function WireBtn({
 
 /* ── Avatar ──────────────────────────────────────────────────── */
 const AVATAR_COLORS = [
-  "#fde3d4",
-  "#cfe6df",
-  "#e8e0c4",
-  "#d8d3e8",
-  "#f3d2c4",
-  "#e8d8c4",
+  "#2CC26330",
+  "#4A8FF530",
+  "#8825CC30",
+  "#E0780030",
+  "#2ECC7130",
+  "#E6394630",
 ];
 
 export function WireAvatar({
@@ -137,7 +137,8 @@ export function WireAvatar({
   index?: number;
 }) {
   const bg =
-    color ?? (index !== undefined ? AVATAR_COLORS[index % AVATAR_COLORS.length] : "#e8d8c4");
+    color ?? (index !== undefined ? AVATAR_COLORS[index % AVATAR_COLORS.length] : "#2CC26330");
+  const textColor = "#ffffff";
   return (
     <div
       className="wire-avatar"
@@ -146,6 +147,7 @@ export function WireAvatar({
         height: size,
         fontSize: Math.round(size * 0.42),
         background: bg,
+        color: textColor,
       }}
     >
       {letter}
@@ -187,7 +189,7 @@ export function KV({
 }) {
   return (
     <div className="kv">
-      <span style={bold ? { fontWeight: 700 } : undefined}>{label}</span>
+      <span style={bold ? { fontWeight: 700 } : { color: "var(--ink-2)", fontSize: 13 }}>{label}</span>
       <span className="eur" style={bold ? { fontWeight: 700 } : undefined}>
         {value}
       </span>
@@ -212,19 +214,20 @@ export function WireTopBar({
 }) {
   return (
     <div className="wire-topbar">
-      <div style={{ minWidth: 28 }}>{back ?? null}</div>
+      <div style={{ minWidth: 40 }}>{back ?? null}</div>
       <div
         style={{
-          fontFamily: "var(--font-caveat)",
-          fontSize: 18,
+          fontSize: 17,
           fontWeight: 700,
           flex: 1,
           textAlign: "center",
+          color: "var(--ink)",
+          letterSpacing: "-0.3px",
         }}
       >
         {title}
       </div>
-      <div style={{ minWidth: 28, textAlign: "right" }}>{right ?? null}</div>
+      <div style={{ minWidth: 40, textAlign: "right" }}>{right ?? null}</div>
     </div>
   );
 }
@@ -237,7 +240,7 @@ export function WireInput({
   return (
     <div>
       {label && (
-        <label className="tiny" style={{ display: "block", marginBottom: 4 }}>
+        <label className="tiny" style={{ display: "block", marginBottom: 6 }}>
           {label}
         </label>
       )}

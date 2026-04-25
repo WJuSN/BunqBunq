@@ -2,12 +2,9 @@
 
 import { use, useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, ChevronLeft, Send } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import {
-  WireBox, Pill, WireTopBar, WireBubble, WireHr,
-} from "@/components/ui/wire";
 
 type ThreadItem =
   | { type: "message"; from: "agent" | "user"; name?: string; text: string; time: string }
@@ -87,115 +84,92 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
 
   const thread = night ? buildThread(night) : [];
   const allItems = [...thread, ...extraMessages];
-  const chatItems = allItems.filter((i) => i.type === "message");
+  const chatItems  = allItems.filter((i) => i.type === "message");
   const moneyItems = allItems.filter((i) => i.type === "money");
   const displayItems = tab === "chat" ? chatItems : moneyItems;
 
   return (
-    <main className="flex flex-col flex-1">
-      <WireTopBar
-        title={night ? night.title : "Group chat"}
-        back={
-          <Link href={`/night/${id}`} className="tiny" style={{ color: "var(--ink-2)" }}>
-            ← back
-          </Link>
-        }
-        right={
-          night ? (
-            <span className="tiny" style={{ color: "var(--ink-3)" }}>
-              {night.participants.length}
-            </span>
-          ) : null
-        }
-      />
+    <div className="flex flex-col bg-black min-h-dvh text-white">
+      <div className="h-11" />
+      <header className="px-4 flex items-center gap-3 h-12 flex-shrink-0">
+        <Link href={`/night/${id}`} className="w-8 h-8 flex items-center justify-center flex-shrink-0">
+          <ChevronLeft className="w-6 h-6 text-white" strokeWidth={2} />
+        </Link>
+        <h1 className="flex-1 text-[17px] font-semibold truncate">
+          {night ? night.title : "Group chat"}
+        </h1>
+        {night && (
+          <span className="text-[13px] text-[#7A7A7A] flex-shrink-0">{night.participants.length}</span>
+        )}
+      </header>
 
       {/* Tab bar */}
-      <div
-        style={{
-          display: "flex",
-          gap: 8,
-          padding: "10px 16px",
-          borderBottom: "1.5px solid var(--ink)",
-          background: "var(--paper)",
-          justifyContent: "center",
-        }}
-      >
-        <Pill active={tab === "chat"} onClick={() => setTab("chat")}>
-          Chat
-        </Pill>
-        <Pill active={tab === "money"} onClick={() => setTab("money")}>
-          Money
-        </Pill>
+      <div className="flex gap-2 px-4 py-3 border-b border-[#1C1C1E] flex-shrink-0 justify-center">
+        {(["chat", "money"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className="px-5 py-2 rounded-full text-[13px] font-semibold transition-colors capitalize"
+            style={{
+              backgroundColor: tab === t ? "#2CC26320" : "#2A2A2A",
+              color: tab === t ? "#2CC263" : "#7A7A7A",
+            }}
+          >
+            {t}
+          </button>
+        ))}
       </div>
 
       {/* Thread */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          padding: "12px 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
+      <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-2">
         {loading ? (
-          <div style={{ textAlign: "center", paddingTop: 40 }}>
-            <Loader2
-              className="animate-spin mx-auto"
-              style={{ width: 24, height: 24, color: "var(--accent)" }}
-            />
+          <div className="text-center pt-10">
+            <Loader2 className="animate-spin mx-auto w-6 h-6" style={{ color: "#2CC263" }} />
           </div>
         ) : displayItems.length === 0 ? (
-          <WireBox dashed style={{ textAlign: "center", padding: 24 }}>
-            <p className="muted">
+          <div className="bg-[#1C1C1E] rounded-2xl p-6 text-center border border-dashed border-[#2C2C2E] mt-4">
+            <p className="text-[13px] text-[#7A7A7A]">
               {tab === "chat" ? "No messages yet." : "No money events yet."}
             </p>
-          </WireBox>
+          </div>
         ) : (
           displayItems.map((item, i) => {
             if (item.type === "money") {
               return (
                 <div
                   key={i}
-                  style={{
-                    border: "1px dashed var(--ink-3)",
-                    borderRadius: 8,
-                    padding: "6px 12px",
-                    textAlign: "center",
-                    fontSize: 12,
-                    fontFamily: "var(--font-inter)",
-                    color: "var(--ink-2)",
-                    background: "var(--paper-2)",
-                  }}
+                  className="rounded-xl px-3 py-2 text-center text-[12px] border border-dashed border-[#2C2C2E]"
+                  style={{ backgroundColor: "#1C1C1E" }}
                 >
-                  💸 {item.who} · {item.what}{" "}
-                  <span className="eur" style={{ fontSize: 12 }}>
-                    {item.amt}
-                  </span>
-                  <span className="muted" style={{ marginLeft: 6 }}>
-                    {item.time}
-                  </span>
+                  <span className="text-[#7A7A7A]">💸 {item.who} · {item.what} </span>
+                  <span className="text-white font-bold tabular-nums">{item.amt}</span>
                 </div>
               );
             }
 
             const isUser = item.from === "user";
             return (
-              <WireBubble key={i} from={item.from}>
+              <div
+                key={i}
+                className="rounded-2xl px-3 py-2.5 max-w-[82%] text-[13px] leading-snug"
+                style={{
+                  alignSelf: isUser ? "flex-end" : "flex-start",
+                  backgroundColor: isUser ? "#2A2A2A" : "#0D1F3C",
+                  border: isUser ? "none" : "1px solid #4A8FF530",
+                  color: isUser ? "#ffffff" : "#A8C8FF",
+                }}
+              >
                 {!isUser && item.name && (
-                  <div style={{ fontWeight: 700, marginBottom: 2, fontSize: 11 }}>
-                    {item.name}:
-                  </div>
+                  <p className="text-[11px] font-bold mb-1">{item.name}:</p>
                 )}
                 {item.text}
-                <div
-                  className="muted"
-                  style={{ marginTop: 3, fontSize: 9, textAlign: isUser ? "right" : "left" }}
+                <p
+                  className="text-[9px] mt-1 opacity-60"
+                  style={{ textAlign: isUser ? "right" : "left" }}
                 >
                   {item.time}
-                </div>
-              </WireBubble>
+                </p>
+              </div>
             );
           })
         )}
@@ -206,46 +180,35 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
       {tab === "chat" && (
         <form
           onSubmit={sendMessage}
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: "10px 16px",
-            borderTop: "1.5px solid var(--ink)",
-            background: "var(--paper)",
-          }}
+          className="flex gap-2 px-4 py-3 border-t border-[#1C1C1E] flex-shrink-0"
+          style={{ backgroundColor: "#000000" }}
         >
           <input
-            className="wire-input"
-            style={{ flex: 1, fontSize: 13 }}
+            className="wire-input flex-1 text-[13px]"
             placeholder="Say something…"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
           <button
             type="submit"
-            className="wire-btn primary"
-            style={{ padding: "8px 16px", flexShrink: 0 }}
+            className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: "#2CC263" }}
           >
-            ➤
+            <Send className="w-4 h-4 text-white" strokeWidth={2} />
           </button>
         </form>
       )}
 
       {tab === "money" && night && (
         <div
-          style={{
-            padding: "10px 16px",
-            borderTop: "1.5px solid var(--ink)",
-            background: "var(--paper)",
-          }}
+          className="px-4 py-3 border-t border-[#1C1C1E] flex-shrink-0"
+          style={{ backgroundColor: "#000000" }}
         >
-          <WireBox dashed style={{ padding: "6px 10px" }}>
-            <p className="muted" style={{ textAlign: "center" }}>
-              Tap any row → receipt + ledger split
-            </p>
-          </WireBox>
+          <div className="bg-[#1C1C1E] rounded-xl px-4 py-3 text-center border border-dashed border-[#2C2C2E]">
+            <p className="text-[12px] text-[#7A7A7A]">Tap any row → receipt + ledger split</p>
+          </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

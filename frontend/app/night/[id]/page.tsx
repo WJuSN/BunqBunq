@@ -2,20 +2,36 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2, Copy, Check } from "lucide-react";
+import { Loader2, Copy, Check, ChevronLeft } from "lucide-react";
 import { api, type NightOut, type Participant } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
-import {
-  WireBox, Pill, WireBtn, WireAvatar, WireTopBar, WireInput, WireHr, KV,
-} from "@/components/ui/wire";
+import { WireAvatar } from "@/components/ui/wire";
 
 const PARTICIPANT_COLORS: Record<string, string> = {
-  confirmed: "#cfe6df",
-  joined: "#e8d8c4",
-  invited: "#e8e0c4",
-  withdrawn: "#f3d2c4",
-  balance_blocked: "#fde3d4",
+  confirmed:      "#2CC26330",
+  joined:         "#4A8FF530",
+  invited:        "#2A2A2A",
+  withdrawn:      "#E6394620",
+  balance_blocked:"#E0780020",
 };
+
+function StatusBadge({ status }: { status: string }) {
+  const isGreen  = status === "confirmed" || status === "live";
+  const isBlue   = status === "done";
+  const isOrange = status === "balance_blocked";
+  const isRed    = status === "withdrawn";
+  return (
+    <span
+      className="text-[11px] font-semibold px-2.5 py-1 rounded-full flex-shrink-0"
+      style={{
+        backgroundColor: isGreen ? "#2CC26320" : isBlue ? "#4A8FF520" : isOrange ? "#E0780020" : isRed ? "#E6394620" : "#2A2A2A",
+        color: isGreen ? "#2CC263" : isBlue ? "#4A8FF5" : isOrange ? "#E07800" : isRed ? "#E63946" : "#7A7A7A",
+      }}
+    >
+      {status.replace("_", " ")}
+    </span>
+  );
+}
 
 function ParticipantRow({
   p,
@@ -36,54 +52,26 @@ function ParticipantRow({
     setBusy(false);
   }
 
-  const color = PARTICIPANT_COLORS[p.status] ?? "#e8d8c4";
-  const isOut = p.status === "withdrawn" || p.status === "balance_blocked";
+  const color = PARTICIPANT_COLORS[p.status] ?? "#2A2A2A";
 
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        paddingBottom: 8,
-        marginBottom: 8,
-        borderBottom: "1px solid var(--paper-3)",
-      }}
-    >
-      <WireAvatar letter={p.name[0]?.toUpperCase() ?? "?"} size={32} color={color} />
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{p.name}</div>
-        <div className="muted">{formatCents(p.contributed_cents)} contributed</div>
+    <div className="flex items-center gap-3 py-3 border-b border-[#2C2C2E] last:border-0">
+      <WireAvatar letter={p.name[0]?.toUpperCase() ?? "?"} size={36} color={color} />
+      <div className="flex-1 min-w-0">
+        <p className="text-white font-semibold text-[15px] leading-snug">{p.name}</p>
+        <p className="text-[#7A7A7A] text-[12px]">{formatCents(p.contributed_cents)} contributed</p>
       </div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <Pill
-          active={p.status === "confirmed"}
-          ok={p.status === "confirmed"}
-          warn={isOut}
-        >
-          {p.status.replace("_", " ")}
-        </Pill>
+      <div className="flex items-center gap-2">
+        <StatusBadge status={p.status} />
         {busy ? (
-          <Loader2 className="animate-spin" style={{ width: 14, height: 14, color: "var(--ink-3)" }} />
+          <Loader2 className="animate-spin w-[14px] h-[14px] text-[#555]" />
         ) : (
           <>
             {p.status === "joined" && (
-              <button
-                onClick={() => act("confirmed")}
-                className="tiny"
-                style={{ color: "var(--accent-2)", cursor: "pointer" }}
-              >
-                ✓
-              </button>
+              <button onClick={() => act("confirmed")} className="text-[#4A8FF5] text-[14px] font-bold px-1">✓</button>
             )}
             {(p.status === "joined" || p.status === "confirmed") && (
-              <button
-                onClick={() => act("withdrawn")}
-                className="tiny"
-                style={{ color: "var(--ink-3)", cursor: "pointer" }}
-              >
-                ✕
-              </button>
+              <button onClick={() => act("withdrawn")} className="text-[#555] text-[14px] px-1">✕</button>
             )}
           </>
         )}
@@ -134,14 +122,18 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
 
   if (loading) {
     return (
-      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Loader2 className="animate-spin" style={{ width: 32, height: 32, color: "var(--accent)" }} />
+      <div className="flex-1 flex items-center justify-center bg-black min-h-full">
+        <Loader2 className="animate-spin w-8 h-8" style={{ color: "#2CC263" }} />
       </div>
     );
   }
 
   if (!night) {
-    return <div style={{ padding: 24, textAlign: "center", color: "var(--ink-3)" }}>Night not found.</div>;
+    return (
+      <div className="flex-1 flex items-center justify-center bg-black min-h-full">
+        <p className="text-[#7A7A7A]">Night not found.</p>
+      </div>
+    );
   }
 
   const activeParticipants = night.participants.filter(
@@ -150,117 +142,112 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
   const confirmedCount = night.participants.filter((p) => p.status === "confirmed").length;
 
   return (
-    <main className="flex flex-col flex-1">
-      <WireTopBar
-        title={night.title}
-        back={
-          <Link href="/" className="tiny" style={{ color: "var(--ink-2)" }}>
-            ← home
-          </Link>
-        }
-        right={
-          <Pill>{night.status.replace("_", " ")}</Pill>
-        }
-      />
+    <div className="flex flex-col bg-black min-h-full text-white">
+      <div className="h-11" />
+      <header className="px-4 flex items-center gap-3 h-12 mb-2">
+        <Link href="/pool" className="w-8 h-8 flex items-center justify-center flex-shrink-0">
+          <ChevronLeft className="w-6 h-6 text-white" strokeWidth={2} />
+        </Link>
+        <h1 className="flex-1 text-[17px] font-semibold truncate">{night.title}</h1>
+        <StatusBadge status={night.status} />
+      </header>
 
-      <div className="page-scroll">
-        {/* Pool balance */}
-        <WireBox accent={!topupNeeded} warn={topupNeeded} style={{ textAlign: "center", padding: 16 }}>
-          <div className="tiny" style={{ marginBottom: 4 }}>
-            {topupNeeded ? "⚠ POOL LOW" : "POOL BALANCE"}
-          </div>
-          <div className="eur" style={{ fontSize: 36, color: topupNeeded ? "var(--accent)" : "var(--ink)" }}>
+      <div className="px-4 pb-8 flex flex-col gap-3">
+        {/* Pool balance hero */}
+        <div
+          className="rounded-2xl p-5 text-center"
+          style={{
+            background: topupNeeded ? "#2D1500" : "#1B4D35",
+            border: `1px solid ${topupNeeded ? "#E0780040" : "#2CC26330"}`,
+          }}
+        >
+          <p
+            className="text-[11px] font-semibold uppercase tracking-wider mb-2"
+            style={{ color: topupNeeded ? "#E07800" : "#66D490" }}
+          >
+            {topupNeeded ? "⚠ Pool Low" : "Pool Balance"}
+          </p>
+          <p
+            className="text-[40px] font-black leading-none mb-2 tabular-nums"
+            style={{ color: topupNeeded ? "#E07800" : "#2CC263" }}
+          >
             {formatCents(night.pool_balance_cents)}
-          </div>
-          <div className="muted">
-            target {formatCents(night.target_contribution_cents)} pp ·{" "}
-            {activeParticipants.length} people
-          </div>
+          </p>
+          <p className="text-[#7A7A7A] text-[13px]">
+            target {formatCents(night.target_contribution_cents)} pp · {activeParticipants.length} people
+          </p>
           {topupNeeded && (
-            <div className="muted" style={{ marginTop: 4, color: "var(--accent)" }}>
-              below threshold — time to top up!
-            </div>
+            <p className="text-[13px] mt-1" style={{ color: "#E07800" }}>below threshold — time to top up!</p>
           )}
-        </WireBox>
+        </div>
 
         {/* Quick nav */}
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="grid grid-cols-4 gap-2">
           {[
-            { href: `/night/${id}/plan`, label: "🗺 Plan" },
-            { href: `/night/${id}/receipts`, label: "🧾 Receipts" },
-            { href: `/night/${id}/settle`, label: "💸 Settle" },
-            { href: `/night/${id}/chat`, label: "💬 Chat" },
+            { href: `/night/${id}/plan`,     emoji: "🗺",  label: "Plan"     },
+            { href: `/night/${id}/receipts`, emoji: "🧾",  label: "Receipts" },
+            { href: `/night/${id}/settle`,   emoji: "💸",  label: "Settle"   },
+            { href: `/night/${id}/chat`,     emoji: "💬",  label: "Chat"     },
           ].map((item) => (
-            <Link key={item.href} href={item.href} style={{ flex: 1 }}>
-              <div
-                style={{
-                  border: "1.5px solid var(--ink)",
-                  borderRadius: 10,
-                  background: "var(--paper)",
-                  padding: "10px 4px",
-                  textAlign: "center",
-                  fontSize: 11,
-                  fontFamily: "var(--font-inter)",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  color: "var(--ink)",
-                }}
-              >
-                {item.label}
+            <Link key={item.href} href={item.href}>
+              <div className="bg-[#1C1C1E] rounded-2xl py-[14px] flex flex-col items-center gap-1 active:bg-[#252525] transition-colors">
+                <span className="text-[22px]">{item.emoji}</span>
+                <span className="text-[11px] font-semibold text-[#7A7A7A]">{item.label}</span>
               </div>
             </Link>
           ))}
         </div>
 
-        {/* Roll call / participants */}
-        <WireBox>
-          <div
-            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}
-          >
-            <div className="tiny">ROLL CALL</div>
-            <Pill ok={confirmedCount === activeParticipants.length && activeParticipants.length > 0}>
+        {/* Participants */}
+        <div className="bg-[#1C1C1E] rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider">Roll call</p>
+            <span
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
+              style={{
+                backgroundColor: confirmedCount === activeParticipants.length && activeParticipants.length > 0 ? "#2CC26320" : "#2A2A2A",
+                color: confirmedCount === activeParticipants.length && activeParticipants.length > 0 ? "#2CC263" : "#7A7A7A",
+              }}
+            >
               {confirmedCount}/{activeParticipants.length} confirmed
-            </Pill>
+            </span>
           </div>
-
           {night.participants.length === 0 ? (
-            <p className="muted">No participants yet. Share the invite link!</p>
+            <p className="text-[13px] text-[#7A7A7A]">No participants yet. Share the invite link!</p>
           ) : (
             night.participants.map((p) => (
               <ParticipantRow key={p.id} p={p} nightId={id} onUpdate={load} />
             ))
           )}
-        </WireBox>
+        </div>
 
         {/* Invite link */}
-        <WireBox>
-          <div className="tiny" style={{ marginBottom: 8 }}>INVITE LINK</div>
-          <div style={{ display: "flex", gap: 8 }}>
+        <div className="bg-[#1C1C1E] rounded-2xl p-4">
+          <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Invite link</p>
+          <div className="flex gap-2">
             <input
               readOnly
               value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${id}`}
-              className="wire-input"
-              style={{ flex: 1, fontSize: 12 }}
+              className="wire-input flex-1 text-[12px]"
             />
             <button
               onClick={copyInvite}
-              className="wire-btn"
-              style={{ padding: "8px 14px", flexShrink: 0 }}
+              className="bg-[#2A2A2A] rounded-xl px-4 flex-shrink-0 flex items-center justify-center min-h-[48px]"
             >
               {copied ? (
-                <Check style={{ width: 16, height: 16, color: "var(--accent-2)" }} />
+                <Check className="w-4 h-4" style={{ color: "#2CC263" }} />
               ) : (
-                <Copy style={{ width: 16, height: 16 }} />
+                <Copy className="w-4 h-4 text-[#7A7A7A]" />
               )}
             </button>
           </div>
-        </WireBox>
+        </div>
 
         {/* Record spend */}
-        <WireBox>
-          <div className="tiny" style={{ marginBottom: 8 }}>RECORD POOL SPEND</div>
-          <form onSubmit={recordSpend} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", gap: 8 }}>
+        <div className="bg-[#1C1C1E] rounded-2xl p-4">
+          <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Record pool spend</p>
+          <form onSubmit={recordSpend} className="flex flex-col gap-2">
+            <div className="flex gap-2">
               <input
                 type="number"
                 step="0.01"
@@ -268,47 +255,46 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
                 placeholder="€ amount"
                 value={spendForm.amount}
                 onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
-                className="wire-input"
-                style={{ width: 100 }}
+                className="wire-input w-28"
               />
               <input
                 placeholder="Description (e.g. Bar Brouw)"
                 value={spendForm.description}
                 onChange={(e) => setSpendForm((f) => ({ ...f, description: e.target.value }))}
-                className="wire-input"
-                style={{ flex: 1 }}
+                className="wire-input flex-1"
               />
             </div>
-            <WireBtn type="submit" disabled={spendLoading} small>
-              {spendLoading ? (
-                <Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />
-              ) : (
-                "Record spend"
-              )}
-            </WireBtn>
+            <button
+              type="submit"
+              disabled={spendLoading}
+              className="py-3 rounded-xl bg-[#2A2A2A] text-[13px] font-semibold text-white disabled:opacity-40"
+            >
+              {spendLoading ? <Loader2 className="animate-spin w-4 h-4 mx-auto" /> : "Record spend"}
+            </button>
           </form>
-        </WireBox>
+        </div>
 
-        {/* Pool breakdown */}
-        <WireBox dashed>
-          <div className="tiny" style={{ marginBottom: 6 }}>POOL SUMMARY</div>
-          <KV label="Pool balance" value={formatCents(night.pool_balance_cents)} />
-          <KV
-            label="Target (all in)"
-            value={formatCents(
-              night.target_contribution_cents * activeParticipants.length
-            )}
-          />
-          <WireHr />
-          <KV
-            label="Threshold X"
-            value={formatCents(night.low_balance_threshold_cents)}
-          />
-          <p className="muted" style={{ marginTop: 6 }}>
+        {/* Pool summary */}
+        <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
+          <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Pool summary</p>
+          {[
+            { label: "Pool balance",    value: formatCents(night.pool_balance_cents) },
+            { label: "Target (all in)", value: formatCents(night.target_contribution_cents * activeParticipants.length) },
+          ].map(({ label, value }) => (
+            <div key={label} className="flex justify-between items-center py-2 border-b border-[#2C2C2E] last:border-0">
+              <span className="text-[13px] text-[#7A7A7A]">{label}</span>
+              <span className="text-[14px] font-bold text-white tabular-nums">{value}</span>
+            </div>
+          ))}
+          <div className="flex justify-between items-center py-2">
+            <span className="text-[13px] text-[#7A7A7A]">Threshold X</span>
+            <span className="text-[14px] font-bold text-white tabular-nums">{formatCents(night.low_balance_threshold_cents)}</span>
+          </div>
+          <p className="text-[12px] text-[#7A7A7A] mt-2 leading-snug">
             Pool drops below threshold → top-up prompt sent to all friends.
           </p>
-        </WireBox>
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

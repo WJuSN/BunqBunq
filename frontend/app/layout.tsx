@@ -1,16 +1,9 @@
 import type { Metadata } from "next";
-import { Caveat, Inter } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
 
-const caveat = Caveat({
-  variable: "--font-caveat",
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  display: "swap",
-});
-
-const inter = Inter({
-  variable: "--font-inter",
+const geist = Geist({
+  variable: "--font-geist-sans",
   subsets: ["latin"],
   display: "swap",
 });
@@ -24,13 +17,13 @@ export const viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#f6f2e8",
+  themeColor: "#000000",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${caveat.variable} ${inter.variable} h-full`}>
-      <body className="min-h-full" style={{ background: "var(--paper)", color: "var(--ink)" }}>
+    <html lang="en" className={`${geist.variable} h-full`}>
+      <body className="min-h-full" style={{ background: "#000000", color: "#ffffff" }}>
         <div className="mx-auto max-w-md min-h-dvh flex flex-col relative overflow-x-hidden">
           {children}
         </div>
