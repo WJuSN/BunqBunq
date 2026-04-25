@@ -208,8 +208,17 @@ export type VoiceResponse = {
 export const api = {
   bunq: {
     status: () => req<{ credentials_configured: boolean; token_present: boolean; account_discovered: boolean; auth_url: string | null }>("/api/bunq/status"),
-    accounts: () => req<{ accounts: { user_id: number; account_id: number; iban: string | null; balance_cents: number; currency: string; display_name: string }[] }>("/api/bunq/accounts"),
-    payments: (count = 20) => req<{ payments: { id: string; amount_cents: number; currency: string; description: string; type: string; created_at: string; counterparty_name: string; counterparty_iban: string | null }[] }>(`/api/bunq/payments?count=${count}`),
+    accounts: (userId?: string) => req<{ accounts: { user_id: number; account_id: number; iban: string | null; balance_cents: number; currency: string; display_name: string }[] }>(
+      userId ? `/api/bunq/accounts?user_id=${encodeURIComponent(userId)}` : "/api/bunq/accounts"
+    ),
+    payments: (count = 20, userId?: string) => req<{ payments: { id: string; amount_cents: number; currency: string; description: string; type: string; created_at: string; counterparty_name: string; counterparty_iban: string | null }[] }>(
+      userId ? `/api/bunq/payments?count=${count}&user_id=${encodeURIComponent(userId)}` : `/api/bunq/payments?count=${count}`
+    ),
+    connectUser: (userId: string) =>
+      req<{ status: string; app_user_id: string; phone: string | null; bunq_user_id: number; iban: string | null; balance_cents: number; display_name: string }>(
+        `/api/bunq/connect-user?user_id=${encodeURIComponent(userId)}`,
+        { method: "POST" },
+      ),
     sandboxTopup: (body: { night_id: string; participant_name: string; amount_cents: number }) =>
       req<{ status: string; payment_id: string; amount_cents: number; participant: string; pool_balance_cents: number }>(
         "/api/bunq/sandbox-topup",

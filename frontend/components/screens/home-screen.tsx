@@ -137,17 +137,13 @@ export default function HomeScreen() {
   const memeTriggered = useRef(false);
 
   useEffect(() => {
-    const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-    // Bunq account balance
-    fetch(`${BASE}/api/bunq/accounts`)
-      .then(r => r.json())
+    // Bunq account balance — scoped to the logged-in sandbox user
+    api.bunq.accounts(user?.id)
       .then(d => setBunqAccounts(d.accounts ?? []))
       .catch(() => null);
 
-    // Real Bunq payment history
-    fetch(`${BASE}/api/bunq/payments?count=10`)
-      .then(r => r.json())
+    // Real Bunq payment history — scoped to the logged-in sandbox user
+    api.bunq.payments(10, user?.id)
       .then(d => setBunqPayments(d.payments ?? []))
       .catch(() => null);
 
@@ -206,7 +202,7 @@ export default function HomeScreen() {
       });
       setPoolTxns(allTxns);
     }).catch(() => null);
-  }, []);
+  }, [user?.id]);
 
   // ── Meme agent trigger ───────────────────────────────────────────────────────
   // Fires once after boot screen finishes (~4 s). Picks the most relevant

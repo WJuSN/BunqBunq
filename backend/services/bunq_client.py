@@ -46,8 +46,11 @@ _ENV = {
 # In-memory token store keyed by user_id (stores OAuth access tokens)
 _token_store: dict[str, str] = {}
 
-# Discovered after OAuth: real user_id, account_id, IBAN, balance
+# Discovered after OAuth: real user_id, account_id, IBAN, balance (single-user / organiser)
 _bunq_context: dict = {}
+
+# Per-sandbox-user contexts: app_user_id → {user_id, account_id, iban, balance_cents, ...}
+_user_contexts: dict[str, dict] = {}
 
 # Installation context loaded from config (set once at startup)
 _installation_token: str | None = None
@@ -55,6 +58,21 @@ _private_key = None  # cryptography RSA private key object
 
 # Session token cache: user_id -> {"token": str, "expires_at": float}
 _session_cache: dict[str, dict] = {}
+
+# ── Hardcoded sandbox credentials (safe for hackathon — these are sandbox-only keys) ──
+SANDBOX_USER_KEYS: dict[str, str] = {
+    "demo_arhan": "sandbox_94c43ee073bc05a440f1fe39f26db922c526b1a9bd435c03759b1994",
+    "demo_lena":  "sandbox_4fe9c4d939616c7ab256d042057041f5e905b18ee75cfd482472f6a6",
+    "demo_max":   "sandbox_2e2551fb07bb68ff37d8839b796df36bf2c47b9f02bcecfa52bc00ec",
+    "demo_sara":  "sandbox_b27b591bb5b9ea1e0a802235f4b38c4a8b6b9379123ec318a44ea69e",
+}
+
+SANDBOX_USER_PHONES: dict[str, str] = {
+    "demo_arhan": "+31613234688",
+    "demo_lena":  "+31616269385",
+    "demo_max":   "+31616391433",
+    "demo_sara":  "+31616437686",
+}
 
 
 def _load_installation() -> None:
@@ -185,6 +203,99 @@ def _init_from_env() -> None:
 
 
 _init_from_env()
+
+
+# ── Per-user sandbox helpers ──────────────────────────────────────────────────
+
+async def _discover_account_for(session_token: str, cache_key: str) -> dict:
+    """Discover Bunq account using a specific session token; store result in _user_contexts."""
+    base = _urls()["api"]
+    headers = _auth_headers_for(session_token)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(f"{base}/user", headers=headers, timeout=15)
+            r.raise_for_status()
+            users = r.json().get("Response", [])
+
+            user_id = None
+            for entry in users:
+                for key in ("UserPerson", "UserCompany", "UserLight", "UserApiKey"):
+                    obj = entry.get(key)
+                    if obj:
+                        user_id = obj.get("id")
+                        break
+                if user_id:
+                    break
+
+            if not user_id:
+                log.warning("_discover_account_for(%s): no user in response", cache_key)
+                return {}
+
+            r2 = await client.get(
+                f"{base}/user/{user_id}/monetary-account",
+                headers=headers, timeout=15,
+            )
+            r2.raise_for_status()
+            accounts = r2.json().get("Response", [])
+
+        for entry in accounts:
+            bank = entry.get("MonetaryAccountBank") or entry.get("MonetaryAccountSavings")
+            if not bank or bank.get("status") != "ACTIVE":
+                continue
+
+            account_id = bank["id"]
+            iban = next(
+                (a["value"] for a in bank.get("alias", []) if a.get("type") == "IBAN"),
+                None,
+            )
+            balance_str = bank.get("balance", {}).get("value", "0")
+
+            ctx = {
+                "user_id": user_id,
+                "account_id": account_id,
+                "iban": iban,
+                "balance_str": balance_str,
+                "balance_cents": int(float(balance_str) * 100),
+                "currency": bank.get("currency", "EUR"),
+                "display_name": bank.get("display_name", ""),
+                "session_token": session_token,
+            }
+            _user_contexts[cache_key] = ctx
+            log.info(
+                "Account discovered for %s: bunq_user=%s iban=%s balance=%s",
+                cache_key, user_id, iban, balance_str,
+            )
+            return ctx
+
+    except Exception as exc:
+        log.warning("_discover_account_for(%s) failed: %s", cache_key, exc)
+
+    return {}
+
+
+async def connect_sandbox_user(app_user_id: str) -> dict:
+    """
+    Create a Bunq session for a known sandbox user (by their app user ID like 'demo_arhan')
+    and cache their real account context.  Returns the context dict on success, {} on failure.
+    """
+    api_key = SANDBOX_USER_KEYS.get(app_user_id)
+    if not api_key:
+        log.warning("connect_sandbox_user: unknown user %s", app_user_id)
+        return {}
+
+    _token_store[app_user_id] = api_key
+    session_token = await create_session(api_key, cache_key=app_user_id)
+    if not session_token:
+        log.warning("connect_sandbox_user: session creation failed for %s", app_user_id)
+        return {}
+
+    return await _discover_account_for(session_token, app_user_id)
+
+
+def get_user_context(app_user_id: str) -> dict:
+    """Return the cached account context for a specific sandbox user, or {}."""
+    return _user_contexts.get(app_user_id, {})
 
 
 # ── IBAN helpers ──────────────────────────────────────────────────────────────

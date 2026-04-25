@@ -7,13 +7,15 @@ export type SandboxUser = {
   name: string;
   emoji: string;
   accent: string;
+  phone: string;
+  bunqUserId: number;
 };
 
 export const SANDBOX_USERS: SandboxUser[] = [
-  { id: "demo_arhan", name: "Arhan",  emoji: "🎉", accent: "#2CC263" },
-  { id: "demo_lena",  name: "Lena",   emoji: "🌙", accent: "#4A8FF5" },
-  { id: "demo_max",   name: "Max",    emoji: "🎸", accent: "#E07800" },
-  { id: "demo_sara",  name: "Sara",   emoji: "💃", accent: "#C264FF" },
+  { id: "demo_arhan", name: "Arhan", emoji: "🎉", accent: "#2CC263", phone: "+31613234688", bunqUserId: 2915 },
+  { id: "demo_lena",  name: "Lena",  emoji: "🌙", accent: "#4A8FF5", phone: "+31616269385", bunqUserId: 2917 },
+  { id: "demo_max",   name: "Max",   emoji: "🎸", accent: "#E07800", phone: "+31616391433", bunqUserId: 2918 },
+  { id: "demo_sara",  name: "Sara",  emoji: "💃", accent: "#C264FF", phone: "+31616437686", bunqUserId: 2920 },
 ];
 
 const STORAGE_KEY = "mates_selected_user";
