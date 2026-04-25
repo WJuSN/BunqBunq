@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 const SVG = "/47650-1642508793-bunq_colors-7abb59.svg";
+const STORAGE_KEY = "mates_selected_user";
 
 // Module-level flag resets on every page refresh, persists across SPA navigations.
 let bootPlayed = false;
@@ -10,6 +12,7 @@ let bootPlayed = false;
 export function BootScreen() {
   const [show, setShow] = useState(false);
   const [opacity, setOpacity] = useState(0);
+  const router = useRouter();
 
   useEffect(() => {
     if (bootPlayed) return;
@@ -25,15 +28,22 @@ export function BootScreen() {
     // fade-in 800ms + hold 1600ms → start fade-out
     const fadeOut = setTimeout(() => setOpacity(0), 800 + 1600);
 
-    // fade-out 800ms → unmount
-    const unmount = setTimeout(() => setShow(false), 800 + 1600 + 800);
+    // fade-out 800ms → unmount; then redirect to /login if no user picked yet
+    const unmount = setTimeout(() => {
+      setShow(false);
+      try {
+        if (!localStorage.getItem(STORAGE_KEY)) {
+          router.push("/login");
+        }
+      } catch {}
+    }, 800 + 1600 + 800);
 
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(fadeOut);
       clearTimeout(unmount);
     };
-  }, []);
+  }, [router]);
 
   if (!show) return null;
 
@@ -53,19 +63,16 @@ export function BootScreen() {
         pointerEvents: opacity === 0 ? "none" : "auto",
       }}
     >
-      {/* Full-bleed stretched background */}
-      <img
-        src={SVG}
-        alt=""
+      {/* Full-bleed stretched background — CSS background-image stretches SVG reliably */}
+      <div
         aria-hidden
-        draggable={false}
         style={{
           position: "absolute",
           inset: 0,
-          width: "100%",
-          height: "100%",
-          objectFit: "fill",
-          userSelect: "none",
+          backgroundImage: `url('${SVG}')`,
+          backgroundSize: "100% 100%",
+          backgroundRepeat: "no-repeat",
+          backgroundPosition: "center",
         }}
       />
 

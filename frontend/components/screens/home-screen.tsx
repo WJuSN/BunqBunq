@@ -16,6 +16,7 @@ import { cn, formatCents } from "@/lib/utils";
 import { api, type NightOut, type LedgerEntry } from "@/lib/api";
 import { transactions as mockTransactions } from "@/lib/mock-data";
 import { useMeme } from "@/components/meme-popup";
+import { useUser } from "@/lib/user-context";
 
 type BunqPayment = {
   id: string;
@@ -132,6 +133,7 @@ export default function HomeScreen() {
   const [poolTxns, setPoolTxns] = useState<PoolTxn[]>([]);
   const [bunqPayments, setBunqPayments] = useState<BunqPayment[]>([]);
   const { showMeme } = useMeme();
+  const { user } = useUser();
   const memeTriggered = useRef(false);
 
   useEffect(() => {
@@ -282,9 +284,15 @@ export default function HomeScreen() {
 
       {/* Header */}
       <header className="px-4 flex items-center justify-between h-12 mb-1">
-        <Link href="/profile">
-          <div className="w-10 h-10 rounded-full overflow-hidden bg-[#2A2A2A] flex items-center justify-center text-[22px] select-none">
-            🐜
+        <Link href="/login" title="Switch user">
+          <div
+            className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-[22px] select-none"
+            style={{
+              background: user ? `${user.accent}20` : "#2A2A2A",
+              border: user ? `1.5px solid ${user.accent}50` : "1.5px solid #333",
+            }}
+          >
+            {user ? user.emoji : "🐜"}
           </div>
         </Link>
         <div className="flex items-center gap-3">

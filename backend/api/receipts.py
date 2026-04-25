@@ -15,7 +15,7 @@ from services import agent_service
 router = APIRouter(prefix="/api/night-outs", tags=["receipts"])
 log = logging.getLogger(__name__)
 
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 

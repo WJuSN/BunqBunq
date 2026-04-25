@@ -1,10 +1,11 @@
 "use client";
 
 import { Toaster } from "sonner";
+import { UserProvider } from "@/lib/user-context";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <UserProvider>
       {children}
       <Toaster
         position="top-center"
@@ -26,6 +27,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
           duration: 3500,
         }}
       />
-    </>
+    </UserProvider>
   );
 }
