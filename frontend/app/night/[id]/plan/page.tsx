@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, ChevronLeft, ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
@@ -14,48 +15,7 @@ type Vote = "up" | "down" | null;
 type VoiceState = "idle" | "recording" | "processing" | "done" | "error";
 type TtsState = "idle" | "loading" | "playing" | "error";
 
-// ── MapSketch ─────────────────────────────────────────────────────────────────
-
-function MapSketch({ events }: { events: PlanEvent[] }) {
-  const count = Math.min(events.length, 5);
-  if (count === 0) return null;
-
-  const pts: [number, number][] = events.slice(0, count).map((_, i) => {
-    const t = count === 1 ? 0.5 : i / (count - 1);
-    const x = 25 + t * 230;
-    const y = 80 - t * 55 + Math.sin(t * Math.PI) * 15;
-    return [Math.round(x), Math.round(y)];
-  });
-
-  const pathD = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x} ${y}`).join(" ");
-
-  return (
-    <div
-      className="rounded-2xl overflow-hidden relative"
-      style={{ height: 110, background: "linear-gradient(135deg, #0a0f1a 0%, #0d1829 50%, #0a1220 100%)" }}
-    >
-      <svg width="100%" height="100%" viewBox="0 0 280 110" style={{ position: "absolute", inset: 0 }}>
-        <path
-          d={pathD}
-          stroke="#2CC263"
-          strokeWidth="2.5"
-          strokeDasharray="5 4"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {pts.map(([cx, cy], i) => (
-          <g key={i}>
-            <circle cx={cx} cy={cy} r="7" fill="#2CC263" stroke="#000" strokeWidth="1.5" />
-            <text x={cx} y={cy + 4} textAnchor="middle" fontSize="8" fill="#fff" fontWeight="700">
-              {i + 1}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
+const OsmMap = dynamic(() => import("@/components/ui/osm-map"), { ssr: false });
 
 // ── Browser TTS helpers ───────────────────────────────────────────────────────
 
@@ -461,9 +421,17 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
           </p>
         </div>
 
-        {/* Map sketch */}
+        {/* OSM map — shows geocoded venues with numbered pins and a route line */}
         {plan && sortedEvents.length > 0 && (
-          <MapSketch events={sortedEvents} />
+          <OsmMap
+            height={280}
+            pins={sortedEvents.map((e) => ({
+              order: e.order,
+              name: e.venue_name,
+              address: e.address,
+              type: e.venue_type,
+            }))}
+          />
         )}
 
         {/* Plan loading */}

@@ -1,9 +1,12 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Loader2, ChevronLeft, Copy, Check, ChevronDown, ChevronUp } from "lucide-react";
 import { api, type Reservation, type NightOut } from "@/lib/api";
+
+const OsmMap = dynamic(() => import("@/components/ui/osm-map"), { ssr: false });
 
 function StatusBadge({ status }: { status: string }) {
   const isGreen = status === "confirmed";
@@ -372,6 +375,22 @@ export default function ReservationsPage({ params }: { params: Promise<{ id: str
               </Link>
             )}
           </div>
+        )}
+
+        {/* Map of reservation venues */}
+        {reservations.length > 0 && (
+          <OsmMap
+            height={260}
+            pins={reservations
+              .filter((r) => r.address)
+              .sort((a, b) => a.event_order - b.event_order)
+              .map((r) => ({
+                order: r.event_order,
+                name: r.venue_name,
+                address: r.address!,
+                type: r.venue_type ?? undefined,
+              }))}
+          />
         )}
 
         {/* Reservation cards */}
