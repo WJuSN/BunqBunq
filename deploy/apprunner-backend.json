@@ -1,0 +1,41 @@
+{
+  "ServiceName": "nightout-backend",
+  "SourceConfiguration": {
+    "ImageRepository": {
+      "ImageIdentifier": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/nightout-backend:latest",
+      "ImageConfiguration": {
+        "Port": "8000",
+        "RuntimeEnvironmentVariables": {
+          "DATABASE_URL": "{{resolve:ssm:/nightout/database_url}}",
+          "ANTHROPIC_API_KEY": "{{resolve:ssm:/nightout/anthropic_api_key}}",
+          "APP_SECRET_KEY": "{{resolve:ssm:/nightout/app_secret_key}}",
+          "APP_BASE_URL": "https://<BACKEND_APPRUNNER_DOMAIN>",
+          "FRONTEND_URL": "https://<FRONTEND_APPRUNNER_DOMAIN>",
+          "BUNQ_CLIENT_ID": "{{resolve:ssm:/nightout/bunq_client_id}}",
+          "BUNQ_CLIENT_SECRET": "{{resolve:ssm:/nightout/bunq_client_secret}}",
+          "BUNQ_ENVIRONMENT": "SANDBOX",
+          "AWS_DEFAULT_REGION": "<REGION>",
+          "AWS_S3_BUCKET": "nightout-receipts"
+        }
+      },
+      "ImageRepositoryType": "ECR"
+    },
+    "AutoDeploymentsEnabled": true
+  },
+  "InstanceConfiguration": {
+    "Cpu": "1 vCPU",
+    "Memory": "2 GB"
+  },
+  "HealthCheckConfiguration": {
+    "Protocol": "HTTP",
+    "Path": "/health",
+    "Interval": 20,
+    "Timeout": 5,
+    "HealthyThreshold": 1,
+    "UnhealthyThreshold": 5
+  },
+  "Tags": [
+    { "Key": "Project", "Value": "NightOutPool" },
+    { "Key": "Environment", "Value": "production" }
+  ]
+}

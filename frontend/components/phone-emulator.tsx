@@ -68,23 +68,6 @@ export function PhoneEmulator({ children }: { children: React.ReactNode }) {
             boxShadow: "inset 0 0 0 1px #1a1a1a",
           }}
         >
-          {/* Dynamic island */}
-          <div
-            style={{
-              position: "absolute",
-              top: 12,
-              left: "50%",
-              transform: "translateX(-50%)",
-              width: 120,
-              height: 34,
-              background: "#000",
-              borderRadius: 22,
-              zIndex: 200,
-              boxShadow: "0 0 0 1px #111",
-              pointerEvents: "none",
-            }}
-          />
-
           {/* MemeProvider owns the popup — positioned within the glass screen */}
           <MemeProvider>
             {/* Scrollable page content */}

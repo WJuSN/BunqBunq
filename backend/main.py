@@ -22,9 +22,16 @@ app = FastAPI(
     version="0.1.0",
 )
 
+_cors_origins = list({
+    settings.frontend_url,
+    "http://localhost:3000",
+    "https://localhost:3000",
+})
+# Also allow any *.awsapprunner.com subdomain for App Runner deployments
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_url, "http://localhost:3000"],
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"https://[a-z0-9\-]+\.awsapprunner\.com",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

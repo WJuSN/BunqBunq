@@ -55,6 +55,13 @@ function BunqPageInner() {
   const [resetting, setResetting] = useState(false);
   const [resetResult, setResetResult] = useState<string | null>(null);
 
+  const [configAnthropicKey, setConfigAnthropicKey] = useState("");
+  const [configDbUrl, setConfigDbUrl] = useState("");
+  const [configSaving, setConfigSaving] = useState(false);
+  const [configResult, setConfigResult] = useState<string | null>(null);
+  const [showAnthropicKey, setShowAnthropicKey] = useState(false);
+  const [currentConfig, setCurrentConfig] = useState<{ anthropic_api_key_set: boolean; anthropic_api_key_hint: string; database_url: string } | null>(null);
+
   const connected = searchParams.get("bunq_connected");
   const bunqError = searchParams.get("bunq_error");
 
@@ -151,6 +158,42 @@ function BunqPageInner() {
     }
   }
 
+  async function loadConfig() {
+    try {
+      const d = await fetch(`${API}/api/dev/config`).then((r) => r.json());
+      setCurrentConfig(d);
+      if (d.database_url) setConfigDbUrl(d.database_url);
+    } catch {}
+  }
+
+  async function saveConfig() {
+    if (!configAnthropicKey && !configDbUrl) return;
+    setConfigSaving(true);
+    setConfigResult(null);
+    try {
+      const body: Record<string, string> = {};
+      if (configAnthropicKey) body.anthropic_api_key = configAnthropicKey;
+      if (configDbUrl) body.database_url = configDbUrl;
+      const r = await fetch(`${API}/api/dev/update-config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (r.ok && d.updated?.length > 0) {
+        setConfigResult(`✅ Updated: ${d.updated.join(", ")}${d.updated.includes("database_url") ? " (restart required for DB)" : ""}`);
+        setConfigAnthropicKey("");
+        await loadConfig();
+      } else {
+        setConfigResult(`❌ ${d.detail ?? "Nothing updated"}`);
+      }
+    } catch {
+      setConfigResult("❌ Network error");
+    } finally {
+      setConfigSaving(false);
+    }
+  }
+
   async function doReset() {
     if (!confirm("This will delete ALL night outs, participants, and ledger entries and clear the Bunq session. Continue?")) return;
     setResetting(true);
@@ -177,6 +220,7 @@ function BunqPageInner() {
     loadStatus();
     loadAuthUrl();
     loadAccounts();
+    loadConfig();
     api.nightOuts.list().then(setNightOuts).catch(() => null);
   }, []);
 
@@ -215,6 +259,76 @@ function BunqPageInner() {
           </div>
         </WireBox>
       )}
+
+      {/* ── App Config ─────────────────────────────────────────────── */}
+      <WireBox>
+        <div className="tiny" style={{ marginBottom: 8 }}>APP CONFIG</div>
+        <p className="muted" style={{ marginBottom: 12, fontSize: 11 }}>
+          Update runtime credentials. On AWS App Runner, changes persist until the next
+          deployment — set them permanently in the App Runner service environment variables.
+        </p>
+
+        {/* Anthropic API Key */}
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ink-2)" }}>
+              ANTHROPIC API KEY
+            </span>
+            {currentConfig && (
+              <span style={{ fontSize: 10, color: currentConfig.anthropic_api_key_set ? "var(--accent-2)" : "var(--accent)" }}>
+                {currentConfig.anthropic_api_key_set ? `✓ set (${currentConfig.anthropic_api_key_hint})` : "✗ not set"}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <WireInput
+              label=""
+              type={showAnthropicKey ? "text" : "password"}
+              value={configAnthropicKey}
+              onChange={(e) => setConfigAnthropicKey(e.target.value)}
+              placeholder="sk-ant-…"
+            />
+            <button
+              onClick={() => setShowAnthropicKey((v) => !v)}
+              style={{ flexShrink: 0, fontSize: 10, padding: "0 10px", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: 6, color: "var(--ink-2)", cursor: "pointer" }}
+            >
+              {showAnthropicKey ? "hide" : "show"}
+            </button>
+          </div>
+        </div>
+
+        {/* Database URL */}
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ink-2)" }}>
+              DATABASE URL
+            </span>
+            <span style={{ fontSize: 10, color: "var(--ink-3)" }}>auto-filled from backend</span>
+          </div>
+          <WireInput
+            label=""
+            value={configDbUrl}
+            onChange={(e) => setConfigDbUrl(e.target.value)}
+            placeholder="postgresql+pg8000://user:pass@host:5432/db"
+          />
+          <p className="muted" style={{ fontSize: 10, marginTop: 4 }}>
+            On App Runner this is auto-set from the RDS endpoint env var. Changing it here requires a service restart.
+          </p>
+        </div>
+
+        <WireBtn teal small onClick={saveConfig} disabled={configSaving || (!configAnthropicKey && !configDbUrl)}>
+          {configSaving
+            ? <><Loader2 className="animate-spin" style={{ width: 12, height: 12, display: "inline", marginRight: 6 }} />Saving…</>
+            : "Save config →"}
+        </WireBtn>
+        {configResult && (
+          <p style={{ marginTop: 8, fontSize: 12, color: configResult.startsWith("✅") ? "var(--accent-2)" : "var(--accent)" }}>
+            {configResult}
+          </p>
+        )}
+      </WireBox>
+
+      <WireHr />
 
       {/* Status */}
       {status && (

@@ -63,16 +63,20 @@ export function BootScreen() {
         pointerEvents: opacity === 0 ? "none" : "auto",
       }}
     >
-      {/* Full-bleed stretched background — CSS background-image stretches SVG reliably */}
-      <div
+      {/* Full-bleed stretched background — img+objectFit:fill overrides SVG's own aspect ratio */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={SVG}
+        alt=""
         aria-hidden
         style={{
           position: "absolute",
-          inset: 0,
-          backgroundImage: `url('${SVG}')`,
-          backgroundSize: "100% 100%",
-          backgroundRepeat: "no-repeat",
-          backgroundPosition: "center",
+          top: 0,
+          left: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "fill",
+          display: "block",
         }}
       />
 
