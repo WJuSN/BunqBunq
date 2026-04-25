@@ -5,13 +5,13 @@ Authentication flow:
   1. GET  /api/bunq/auth-url  → redirect user to Bunq consent screen
   2. User approves → Bunq redirects to /api/bunq/callback?code=CODE
   3. POST to Bunq token endpoint → exchange CODE for access_token
-  4. access_token stored in `_token_store`; used in X-Bunq-Client-Authentication header
-
-All monetary calls (balance, payments, bunq.me) use the access token.
-Without a token the client falls back to mock responses so the rest of the
-app works during development.
+  4. discover_account() → GET /user + GET /user/{id}/monetary-account
+     Caches user_id, account_id, IBAN into _bunq_context
+  5. All monetary calls use the discovered context.
+     Without a token the client falls back to mock responses.
 """
 
+import hashlib
 import logging
 import random
 import string
@@ -38,9 +38,14 @@ _ENV = {
     },
 }
 
-# In-memory token store (keyed by user_id for multi-user support in future)
+# In-memory token store keyed by user_id
 _token_store: dict[str, str] = {}
 
+# Discovered after OAuth: real user_id, account_id, IBAN, balance
+_bunq_context: dict = {}
+
+
+# ── Token persistence ─────────────────────────────────────────────────────────
 
 def _persist_token_to_env(token: str) -> None:
     """Write BUNQ_ACCESS_TOKEN back to .env so it survives server restarts."""
@@ -73,6 +78,33 @@ def _init_from_env() -> None:
 _init_from_env()
 
 
+# ── IBAN helpers ──────────────────────────────────────────────────────────────
+
+def _iban_check_digits(bban: str, country: str = "NL") -> str:
+    """Compute IBAN check digits (ISO 13616 MOD-97)."""
+    rearranged = (bban + country + "00").upper()
+    numeric = "".join(
+        str(ord(c) - 55) if c.isalpha() else c
+        for c in rearranged
+    )
+    check = 98 - (int(numeric) % 97)
+    return f"{check:02d}"
+
+
+def sandbox_iban_for(name: str) -> str:
+    """
+    Generate a deterministic, valid NL IBAN for a sandbox participant.
+    Bunq sandbox accepts payments to any valid IBAN format.
+    """
+    h = int(hashlib.md5(name.lower().strip().encode()).hexdigest(), 16)
+    account_num = h % 10_000_000_000  # 10 digits
+    bban = f"BUNQ{account_num:010d}"
+    check = _iban_check_digits(bban)
+    return f"NL{check}{bban}"
+
+
+# ── Basic helpers ─────────────────────────────────────────────────────────────
+
 def _urls() -> dict:
     return _ENV.get(settings.bunq_environment, _ENV["SANDBOX"])
 
@@ -82,14 +114,95 @@ def _has_credentials() -> bool:
 
 
 def _get_token(user_id: str = "organiser") -> str | None:
-    """Return stored OAuth2 access token, or the env-configured token."""
     return _token_store.get(user_id) or settings.bunq_access_token or None
+
+
+def _auth_headers_for(token: str) -> dict:
+    return {
+        "Content-Type": "application/json",
+        "User-Agent": "NightOutPoolApp/1.0",
+        "X-Bunq-Client-Authentication": token,
+    }
+
+
+# ── Account discovery ─────────────────────────────────────────────────────────
+
+async def discover_account(token: str) -> dict:
+    """
+    After OAuth, discover the real Bunq user ID, account ID, and IBAN.
+    Populates _bunq_context which all API calls use instead of hardcoded /user/1/.
+    """
+    base = _urls()["api"]
+    headers = _auth_headers_for(token)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            # Step 1: resolve user ID
+            r = await client.get(f"{base}/user", headers=headers, timeout=15)
+            r.raise_for_status()
+            users = r.json().get("Response", [])
+
+            user_id = None
+            for entry in users:
+                for key in ("UserPerson", "UserCompany", "UserLight", "UserApiKey"):
+                    obj = entry.get(key)
+                    if obj:
+                        user_id = obj.get("id")
+                        break
+                if user_id:
+                    break
+
+            if not user_id:
+                log.warning("discover_account: no user found in response")
+                return {}
+
+            # Step 2: list monetary accounts
+            r2 = await client.get(
+                f"{base}/user/{user_id}/monetary-account",
+                headers=headers,
+                timeout=15,
+            )
+            r2.raise_for_status()
+            accounts = r2.json().get("Response", [])
+
+        for entry in accounts:
+            bank = entry.get("MonetaryAccountBank") or entry.get("MonetaryAccountSavings")
+            if not bank:
+                continue
+            if bank.get("status") != "ACTIVE":
+                continue
+
+            account_id = bank["id"]
+            iban = next(
+                (a["value"] for a in bank.get("alias", []) if a.get("type") == "IBAN"),
+                None,
+            )
+            balance_str = bank.get("balance", {}).get("value", "0")
+            currency = bank.get("currency", "EUR")
+
+            _bunq_context.update({
+                "user_id": user_id,
+                "account_id": account_id,
+                "iban": iban,
+                "balance_str": balance_str,
+                "currency": currency,
+                "display_name": bank.get("display_name", ""),
+            })
+            log.info(
+                "Bunq account discovered: user=%s account=%s iban=%s balance=%s%s",
+                user_id, account_id, iban, balance_str, currency,
+            )
+            return dict(_bunq_context)
+
+    except Exception as exc:
+        log.warning("discover_account failed: %s", exc)
+
+    return {}
 
 
 # ── OAuth2 helpers ────────────────────────────────────────────────────────────
 
 def build_auth_url(redirect_uri: str, state: str = "") -> str:
-    """Return the Bunq consent-screen URL to redirect the user to."""
     base = _urls()["oauth_auth"]
     params = f"response_type=code&client_id={settings.bunq_client_id}&redirect_uri={redirect_uri}"
     if state:
@@ -98,11 +211,7 @@ def build_auth_url(redirect_uri: str, state: str = "") -> str:
 
 
 async def exchange_code_for_token(code: str, redirect_uri: str) -> dict:
-    """
-    Exchange an OAuth2 authorization code for an access token.
-    Returns the full Bunq token response dict.
-    Raises httpx.HTTPStatusError on failure.
-    """
+    """Exchange an OAuth2 authorization code for an access token, then auto-discover account."""
     url = _urls()["oauth_token"]
     params = {
         "grant_type": "authorization_code",
@@ -121,22 +230,14 @@ async def exchange_code_for_token(code: str, redirect_uri: str) -> dict:
         _token_store["organiser"] = token
         _persist_token_to_env(token)
         log.info("Bunq OAuth2 token stored and persisted (env=%s)", settings.bunq_environment)
+        # Auto-discover user ID and account so subsequent API calls use real IDs
+        await discover_account(token)
+
     return data
 
 
 async def probe_credentials() -> dict:
-    """
-    Probe whether the configured client_id/secret are recognised by Bunq.
-
-    Bunq uses its own error envelope, NOT the standard OAuth2 error format:
-      {"Error": [{"error_description": "..."}]}
-
-    Strategy: POST with a deliberate dummy code and decode Bunq's response:
-    - "Invalid hash …"        → credentials valid, dummy code rejected (expected ✓)
-    - "invalid_client_id …"   → wrong client_id
-    - "invalid_client_secret" → wrong client_secret
-    - HTTP 401                → authentication failed
-    """
+    """Probe whether client_id/secret are recognised by Bunq (uses dummy code)."""
     if not _has_credentials():
         return {"valid": False, "reason": "No client_id/client_secret configured"}
 
@@ -158,21 +259,15 @@ async def probe_credentials() -> dict:
             )
         body = r.json()
 
-        # Bunq wraps errors in {"Error": [{"error_description": "..."}]}
         bunq_errors = body.get("Error", [])
         bunq_desc = bunq_errors[0].get("error_description", "") if bunq_errors else ""
-
-        # Standard OAuth2 error fields (fallback)
         oauth_error = body.get("error", "")
         oauth_desc = body.get("error_description", bunq_desc)
-
         desc_lower = (bunq_desc or oauth_desc).lower()
 
         if r.status_code == 200 and body.get("access_token"):
-            # Unlikely with a dummy code but handle it
-            return {"valid": True, "reason": "Token issued (unexpected with probe code)", "http_status": 200}
+            return {"valid": True, "reason": "Token issued", "http_status": 200}
 
-        # "Invalid hash" = Bunq accepted the credentials, rejected the malformed code
         if "invalid hash" in desc_lower or "invalid_grant" in oauth_error:
             return {
                 "valid": True,
@@ -201,10 +296,9 @@ async def probe_credentials() -> dict:
                 "http_status": r.status_code,
             }
 
-        # Unknown response — surface it verbatim
         return {
             "valid": None,
-            "reason": f"⚠️  Unexpected Bunq response (HTTP {r.status_code}) — see body",
+            "reason": f"⚠️  Unexpected Bunq response (HTTP {r.status_code})",
             "bunq_description": bunq_desc or oauth_desc,
             "http_status": r.status_code,
             "body": body,
@@ -214,10 +308,10 @@ async def probe_credentials() -> dict:
         return {"valid": False, "reason": f"Network error: {exc}"}
 
 
-# ── Authenticated Bunq API calls ──────────────────────────────────────────────
+# ── Authenticated Bunq API client ─────────────────────────────────────────────
 
 class BunqClient:
-    def _auth_headers(self, user_id: str = "organiser") -> dict:
+    def _headers(self, user_id: str = "organiser") -> dict:
         token = _get_token(user_id)
         h = {"Content-Type": "application/json", "User-Agent": "NightOutPoolApp/1.0"}
         if token:
@@ -227,32 +321,54 @@ class BunqClient:
     def _is_mock(self, user_id: str = "organiser") -> bool:
         return not _get_token(user_id)
 
+    def _user_id(self) -> int:
+        """Real discovered user ID, or 1 as fallback (sandbox default)."""
+        return _bunq_context.get("user_id", 1)
+
+    def _account_id(self, override: str = "") -> str:
+        """Discovered account ID, or the caller's override."""
+        return override or str(_bunq_context.get("account_id", "1"))
+
+    async def get_accounts(self) -> list[dict]:
+        """Return discovered account context (populated after OAuth)."""
+        if not _bunq_context:
+            token = _get_token()
+            if token:
+                await discover_account(token)
+        if _bunq_context:
+            return [dict(_bunq_context)]
+        return []
+
     async def get_balance_cents(
-        self, monetary_account_id: str, user_id: str = "organiser"
+        self, monetary_account_id: str = "", user_id: str = "organiser"
     ) -> int:
-        if self._is_mock(user_id) or not monetary_account_id:
+        if self._is_mock(user_id):
             return random.randint(1500, 20000)
 
         try:
             base = _urls()["api"]
+            uid = self._user_id()
+            aid = self._account_id(monetary_account_id)
             async with httpx.AsyncClient() as client:
                 r = await client.get(
-                    f"{base}/user/1/monetary-account/{monetary_account_id}",
-                    headers=self._auth_headers(user_id),
+                    f"{base}/user/{uid}/monetary-account/{aid}",
+                    headers=self._headers(user_id),
                     timeout=15,
                 )
                 r.raise_for_status()
             data = r.json()
-            balance_str = (
-                data.get("Response", [{}])[0]
-                .get("MonetaryAccountBank", {})
-                .get("balance", {})
-                .get("value", "0")
-            )
-            return int(float(balance_str) * 100)
+            # Response wraps the account under MonetaryAccountBank
+            for entry in data.get("Response", []):
+                bank = entry.get("MonetaryAccountBank") or entry.get("MonetaryAccountSavings")
+                if bank:
+                    val = bank.get("balance", {}).get("value", "0")
+                    balance_cents = int(float(val) * 100)
+                    _bunq_context["balance_str"] = val
+                    return balance_cents
         except Exception as exc:
             log.warning("Bunq balance check failed: %s — using mock", exc)
-            return random.randint(1500, 20000)
+
+        return random.randint(1500, 20000)
 
     async def create_bunq_me_link(
         self,
@@ -267,6 +383,8 @@ class BunqClient:
 
         try:
             base = _urls()["api"]
+            uid = self._user_id()
+            aid = self._account_id()
             body: dict = {
                 "description": description,
                 "amount_inquired": {
@@ -278,46 +396,68 @@ class BunqClient:
                 body["redirect_url"] = redirect_url
             async with httpx.AsyncClient() as client:
                 r = await client.post(
-                    f"{base}/user/1/bunqme-tab",
+                    f"{base}/user/{uid}/monetary-account/{aid}/bunqme-tab",
                     json=body,
-                    headers=self._auth_headers(user_id),
+                    headers=self._headers(user_id),
                     timeout=15,
                 )
                 r.raise_for_status()
             tab = r.json().get("Response", [{}])[0].get("BunqMeTab", {})
-            return tab.get("bunqme_tab_share_url", "https://bunq.me/mock")
+            url = tab.get("bunqme_tab_share_url", "")
+            if url:
+                return url
         except Exception as exc:
             log.warning("bunq.me creation failed: %s — using mock", exc)
-            rand = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
-            return f"https://bunq.me/NightOutPool/{rand}"
+
+        rand = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
+        return f"https://bunq.me/NightOutPool/{rand}"
 
     async def make_payment(
         self,
-        from_account_id: str,
-        to_iban: str,
-        to_name: str,
-        amount_cents: int,
-        description: str,
+        from_account_id: str = "",
+        to_iban: str = "",
+        to_name: str = "",
+        amount_cents: int = 0,
+        description: str = "",
         user_id: str = "organiser",
     ) -> str:
         if self._is_mock(user_id):
             return f"mock_payment_{random.randint(10000, 99999)}"
 
         base = _urls()["api"]
+        uid = self._user_id()
+        aid = self._account_id(from_account_id)
+
+        # Determine alias type: IBAN, EMAIL, or PHONE_NUMBER
+        if to_iban and len(to_iban) > 4 and to_iban[:2].isalpha() and to_iban[2:4].isdigit():
+            alias = {"type": "IBAN", "value": to_iban, "name": to_name}
+        elif to_iban and "@" in to_iban:
+            alias = {"type": "EMAIL", "value": to_iban, "name": to_name}
+        elif to_iban and to_iban.lstrip("+").isdigit():
+            alias = {"type": "PHONE_NUMBER", "value": to_iban, "name": to_name}
+        else:
+            # Fall back to a sandbox IBAN derived from the recipient's name
+            alias = {"type": "IBAN", "value": sandbox_iban_for(to_name or "recipient"), "name": to_name}
+
         body = {
             "amount": {"currency": "EUR", "value": f"{amount_cents / 100:.2f}"},
-            "counterparty_alias": {"type": "IBAN", "value": to_iban, "name": to_name},
-            "description": description,
+            "counterparty_alias": alias,
+            "description": description[:140],  # Bunq max 140 chars
         }
-        async with httpx.AsyncClient() as client:
-            r = await client.post(
-                f"{base}/user/1/monetary-account/{from_account_id}/payment",
-                json=body,
-                headers=self._auth_headers(user_id),
-                timeout=15,
-            )
-            r.raise_for_status()
-        return str(r.json().get("Response", [{}])[0].get("Id", {}).get("id", "unknown"))
+        try:
+            async with httpx.AsyncClient() as client:
+                r = await client.post(
+                    f"{base}/user/{uid}/monetary-account/{aid}/payment",
+                    json=body,
+                    headers=self._headers(user_id),
+                    timeout=15,
+                )
+                r.raise_for_status()
+            payment_id = r.json().get("Response", [{}])[0].get("Id", {}).get("id", "unknown")
+            return str(payment_id)
+        except Exception as exc:
+            log.warning("Bunq payment failed: %s", exc)
+            raise
 
 
 bunq_client = BunqClient()

@@ -63,6 +63,7 @@ export type Participant = {
   email: string | null;
   status: string;
   bunq_me_url: string | null;
+  bunq_monetary_account_id: string | null;
   contributed_cents: number;
   buffer_pct: number;
   pending_buffer_cents: number;
@@ -107,6 +108,15 @@ export type Settlement = {
 };
 
 export const api = {
+  bunq: {
+    status: () => req<{ credentials_configured: boolean; token_present: boolean; account_discovered: boolean; auth_url: string | null }>("/api/bunq/status"),
+    accounts: () => req<{ accounts: { user_id: number; account_id: number; iban: string | null; balance_cents: number; currency: string }[] }>("/api/bunq/accounts"),
+    sandboxTopup: (body: { night_id: string; participant_name: string; amount_cents: number }) =>
+      req<{ status: string; payment_id: string; amount_cents: number; participant: string; pool_balance_cents: number }>(
+        "/api/bunq/sandbox-topup",
+        { method: "POST", body: JSON.stringify(body) },
+      ),
+  },
   nightOuts: {
     list: () => req<NightOut[]>("/api/night-outs"),
     get: (id: string) => req<NightOut>(`/api/night-outs/${id}`),

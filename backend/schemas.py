@@ -64,6 +64,7 @@ class ParticipantRead(BaseModel):
     email: str | None
     status: str
     bunq_me_url: str | None
+    bunq_monetary_account_id: str | None  # IBAN or account ID for settlement
     contributed_cents: int
     buffer_pct: float
     pending_buffer_cents: int

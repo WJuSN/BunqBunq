@@ -18,7 +18,7 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
     balance_cents?: number;
     required_cents?: number;
   } | null>(null);
-  const [success, setSuccess] = useState<{ bunq_me_url: string; name: string } | null>(null);
+  const [success, setSuccess] = useState<{ bunq_me_url: string; name: string; iban: string | null } | null>(null);
 
   const [rsvp, setRsvp] = useState<"yes" | "maybe" | "no">("yes");
   const [selectedVibes, setSelectedVibes] = useState<string[]>(["dinner", "cocktails"]);
@@ -58,7 +58,7 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
           dietary: form.dietary,
         },
       });
-      setSuccess({ bunq_me_url: participant.bunq_me_url ?? "", name: participant.name });
+      setSuccess({ bunq_me_url: participant.bunq_me_url ?? "", name: participant.name, iban: participant.bunq_monetary_account_id });
     } catch (err: unknown) {
       const apiErr = err as {
         status?: number;
@@ -117,6 +117,18 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
                   Pay via Bunq.me →
                 </WireBtn>
               </a>
+            </WireBox>
+          )}
+
+          {success.iban && (
+            <WireBox dashed style={{ width: "100%", textAlign: "left", marginTop: 8 }}>
+              <div className="tiny" style={{ marginBottom: 4 }}>YOUR REFUND IBAN</div>
+              <code style={{ fontSize: 11, color: "var(--accent-2)", wordBreak: "break-all" }}>
+                {success.iban}
+              </code>
+              <p className="muted" style={{ marginTop: 4 }}>
+                Settlement refunds will be sent to this Bunq sandbox account.
+              </p>
             </WireBox>
           )}
 

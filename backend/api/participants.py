@@ -7,7 +7,7 @@ import models
 import schemas
 from config import settings
 from database import get_db
-from services.bunq_client import bunq_client
+from services.bunq_client import bunq_client, sandbox_iban_for
 from services import ledger_service
 
 router = APIRouter(prefix="/api/night-outs", tags=["participants"])
@@ -43,12 +43,16 @@ async def join_night_out(
     )
     min_balance = night.min_join_balance_cents
 
+    # If no account/IBAN provided, generate a deterministic sandbox IBAN for this participant.
+    # This allows real Bunq sandbox settlement payments to a valid IBAN.
+    account_or_iban = body.bunq_monetary_account_id or sandbox_iban_for(body.name)
+
     participant = models.Participant(
         night_out_id=night_id,
         user_id=body.user_id,
         name=body.name,
         email=body.email,
-        bunq_monetary_account_id=body.bunq_monetary_account_id,
+        bunq_monetary_account_id=account_or_iban,
         bunq_balance_cents=balance_cents,
         bunq_balance_checked_at=datetime.utcnow(),
         preferences=body.preferences,

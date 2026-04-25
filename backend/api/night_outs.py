@@ -7,7 +7,7 @@ import models
 import schemas
 from database import get_db
 from services import ledger_service
-from services.bunq_client import bunq_client
+from services.bunq_client import bunq_client, _bunq_context
 
 log = logging.getLogger(__name__)
 
@@ -133,8 +133,12 @@ async def execute_settlement(night_id: str, db: Session = Depends(get_db)):
             continue
 
         try:
+            # Use discovered account if available, else night's stored pool account
+            from_account = str(
+                _bunq_context.get("account_id") or night.bunq_pool_account_id or ""
+            )
             payment_id = await bunq_client.make_payment(
-                from_account_id=night.bunq_pool_account_id or "1",
+                from_account_id=from_account,
                 to_iban=participant.bunq_monetary_account_id or "",
                 to_name=participant.name,
                 amount_cents=refund_cents,

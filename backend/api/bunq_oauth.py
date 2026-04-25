@@ -1,25 +1,38 @@
 """
 Bunq OAuth2 routes.
 
-GET  /api/bunq/status      → whether credentials are configured + token present
-GET  /api/bunq/auth-url    → Bunq consent-screen URL (redirect user here)
-GET  /api/bunq/callback    → OAuth2 redirect handler; exchanges code → token
-GET  /api/bunq/test        → probe the configured credentials against Bunq
+GET  /api/bunq/status          → credentials + token + discovered account context
+GET  /api/bunq/auth-url        → Bunq consent-screen URL
+GET  /api/bunq/callback        → OAuth2 redirect handler; code → token → account discovery
+GET  /api/bunq/test            → probe credentials against Bunq
+GET  /api/bunq/accounts        → real account details after OAuth (user_id, IBAN, balance)
+POST /api/bunq/sandbox-topup   → simulate a participant payment into a night-out pool
 """
 
-from fastapi import APIRouter
+import logging
+import random
+
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
 
 from config import settings
+from database import get_db
+import models
+from services import ledger_service
 from services.bunq_client import (
     _has_credentials,
     _get_token,
     _token_store,
+    _bunq_context,
     build_auth_url,
     exchange_code_for_token,
+    discover_account,
     probe_credentials,
+    bunq_client,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/bunq", tags=["bunq-oauth"])
 
 _CALLBACK_PATH = "/api/bunq/callback"
@@ -36,38 +49,29 @@ def bunq_status():
         "client_id": settings.bunq_client_id[:12] + "…" if settings.bunq_client_id else None,
         "token_present": bool(_get_token()),
         "auth_url": oauth_url,
+        "account_discovered": bool(_bunq_context),
     }
 
 
 @router.get("/auth-url")
 def get_auth_url(redirect_back: str | None = None):
-    """Return (or redirect to) the Bunq OAuth2 consent URL."""
     redirect_uri = f"{settings.app_base_url}{_CALLBACK_PATH}"
     state = redirect_back or settings.frontend_url
     url = build_auth_url(redirect_uri=redirect_uri, state=state)
-    # Return JSON so the frontend can open it, or redirect directly
     return {"auth_url": url, "redirect_uri": redirect_uri}
 
 
 @router.get("/connect")
 def connect_bunq(redirect_back: str | None = None):
-    """Hard redirect to Bunq consent screen (for browser-initiated flow)."""
     redirect_uri = f"{settings.app_base_url}{_CALLBACK_PATH}"
     state = redirect_back or settings.frontend_url
-    url = build_auth_url(redirect_uri=redirect_uri, state=state)
-    return RedirectResponse(url)
+    return RedirectResponse(build_auth_url(redirect_uri=redirect_uri, state=state))
 
 
 @router.get("/callback")
 async def bunq_callback(code: str | None = None, state: str | None = None, error: str | None = None):
-    """
-    Bunq redirects here after user approval.
-    Exchanges the authorization code for an access token, then redirects
-    the user back to the frontend.
-    """
     if error:
-        redirect_to = state or settings.frontend_url
-        return RedirectResponse(f"{redirect_to}?bunq_error={error}")
+        return RedirectResponse(f"{state or settings.frontend_url}?bunq_error={error}")
 
     if not code:
         return {"error": "No code received from Bunq"}
@@ -75,7 +79,6 @@ async def bunq_callback(code: str | None = None, state: str | None = None, error
     redirect_uri = f"{settings.app_base_url}{_CALLBACK_PATH}"
     try:
         token_data = await exchange_code_for_token(code=code, redirect_uri=redirect_uri)
-        access_token = token_data.get("access_token", "")
         redirect_to = state or settings.frontend_url
         return RedirectResponse(
             f"{redirect_to}?bunq_connected=1&token_type={token_data.get('token_type', 'bearer')}"
@@ -86,21 +89,92 @@ async def bunq_callback(code: str | None = None, state: str | None = None, error
 
 @router.get("/test")
 async def test_credentials():
-    """
-    Probe the configured Bunq client_id + client_secret.
-    Returns whether Bunq recognises the credentials.
-    """
     if not _has_credentials():
-        return {
-            "valid": False,
-            "reason": "BUNQ_CLIENT_ID / BUNQ_CLIENT_SECRET not set in .env",
-        }
-    result = await probe_credentials()
-    return result
+        return {"valid": False, "reason": "BUNQ_CLIENT_ID / BUNQ_CLIENT_SECRET not set in .env"}
+    return await probe_credentials()
 
 
 @router.post("/disconnect")
 def disconnect():
-    """Clear the stored access token (for testing)."""
     _token_store.clear()
+    _bunq_context.clear()
     return {"status": "disconnected"}
+
+
+# ── New: account details & sandbox helpers ─────────────────────────────────────
+
+@router.get("/accounts")
+async def get_accounts():
+    """
+    Return the discovered Bunq account context after OAuth.
+    If not yet discovered, attempt discovery now with the stored token.
+    """
+    token = _get_token()
+    if not token:
+        return {"accounts": [], "message": "No OAuth token — connect via /api/bunq/connect first"}
+
+    if not _bunq_context:
+        await discover_account(token)
+
+    if _bunq_context:
+        # Refresh balance from API
+        try:
+            balance_cents = await bunq_client.get_balance_cents()
+            _bunq_context["balance_cents"] = balance_cents
+        except Exception:
+            _bunq_context["balance_cents"] = int(float(_bunq_context.get("balance_str", "0")) * 100)
+
+        return {"accounts": [dict(_bunq_context)]}
+
+    return {"accounts": [], "message": "Account discovery failed — check logs"}
+
+
+@router.post("/sandbox-topup")
+async def sandbox_topup(body: dict = Body(...), db: Session = Depends(get_db)):
+    """
+    Sandbox only: simulate a Bunq payment from a participant into the night-out pool.
+    Records a real ledger inflow without requiring actual Bunq API credentials.
+    Useful for demo: confirms that a participant "paid" their share.
+    """
+    night_id: str = body.get("night_id", "")
+    participant_name: str = body.get("participant_name", "")
+    amount_cents: int = int(body.get("amount_cents", 5000))
+
+    if not night_id or not participant_name:
+        raise HTTPException(400, "night_id and participant_name are required")
+
+    night = db.get(models.NightOut, night_id)
+    if not night:
+        raise HTTPException(404, "Night out not found")
+
+    participant = (
+        db.query(models.Participant)
+        .filter(
+            models.Participant.night_out_id == night_id,
+            models.Participant.name.ilike(f"%{participant_name}%"),
+        )
+        .first()
+    )
+    if not participant:
+        raise HTTPException(404, f"Participant matching '{participant_name}' not found in this night out")
+
+    fake_payment_id = f"sandbox_{random.randint(100000, 999999)}"
+    idem_key = f"sandbox_topup_{night_id}_{participant.id}_{fake_payment_id}"
+
+    entry = ledger_service.record_pool_inflow(
+        db=db,
+        night_out=night,
+        participant=participant,
+        amount_cents=amount_cents,
+        bunq_payment_id=fake_payment_id,
+        idempotency_key=idem_key,
+    )
+
+    return {
+        "status": "ok",
+        "payment_id": fake_payment_id,
+        "amount_cents": amount_cents,
+        "participant": participant.name,
+        "pool_balance_cents": night.pool_balance_cents,
+        "ledger_entry_id": entry.id,
+    }
