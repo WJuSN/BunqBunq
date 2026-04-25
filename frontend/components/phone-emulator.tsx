@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { BootScreen } from "@/components/boot-screen";
 
 // Outer padding-top(14) + gap(14) + nav(52) + padding-bottom(12) = 92px
 // maxHeight caps at standard iPhone Pro screen height — all pages use this same frame
@@ -77,7 +78,7 @@ export function PhoneEmulator({ children }: { children: React.ReactNode }) {
               height: 34,
               background: "#000",
               borderRadius: 22,
-              zIndex: 50,
+              zIndex: 200,
               boxShadow: "0 0 0 1px #111",
               pointerEvents: "none",
             }}
@@ -95,6 +96,9 @@ export function PhoneEmulator({ children }: { children: React.ReactNode }) {
           >
             {children}
           </div>
+
+          {/* Boot screen — sits above content, below dynamic island */}
+          <BootScreen />
 
           {/* Home indicator */}
           <div
