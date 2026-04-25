@@ -147,8 +147,8 @@ export default function HomeScreen() {
       .then(d => setBunqPayments(d.payments ?? []))
       .catch(() => null);
 
-    // Night outs + ledger entries
-    api.nightOuts.list().then(async (nights) => {
+    // Night outs + ledger entries — scoped to the logged-in user
+    api.nightOuts.list(user?.id).then(async (nights) => {
       setNightOuts(nights);
 
       const active = nights.filter(n => ["collecting", "planning", "confirmed", "active"].includes(n.status));

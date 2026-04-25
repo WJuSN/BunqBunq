@@ -52,8 +52,23 @@ async def create_night_out(body: schemas.NightOutCreate, db: Session = Depends(g
 
 
 @router.get("", response_model=list[schemas.NightOutRead])
-def list_night_outs(db: Session = Depends(get_db)):
-    return db.query(models.NightOut).order_by(models.NightOut.created_at.desc()).all()
+def list_night_outs(user_id: str | None = None, db: Session = Depends(get_db)):
+    q = db.query(models.NightOut)
+    if user_id:
+        # Return night outs where the user is organiser OR a participant
+        participant_night_ids = (
+            db.query(models.Participant.night_out_id)
+            .filter(models.Participant.user_id == user_id)
+            .subquery()
+        )
+        from sqlalchemy import or_
+        q = q.filter(
+            or_(
+                models.NightOut.organiser_id == user_id,
+                models.NightOut.id.in_(participant_night_ids),
+            )
+        )
+    return q.order_by(models.NightOut.created_at.desc()).all()
 
 
 @router.get("/{night_id}", response_model=schemas.NightOutRead)

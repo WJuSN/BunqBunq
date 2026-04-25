@@ -226,7 +226,7 @@ export const api = {
       ),
   },
   nightOuts: {
-    list: () => req<NightOut[]>("/api/night-outs"),
+    list: (userId?: string) => req<NightOut[]>(userId ? `/api/night-outs?user_id=${encodeURIComponent(userId)}` : "/api/night-outs"),
     get: (id: string) => req<NightOut>(`/api/night-outs/${id}`),
     create: (body: unknown) =>
       req<NightOut>("/api/night-outs", { method: "POST", body: JSON.stringify(body) }),
