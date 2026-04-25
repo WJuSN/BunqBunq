@@ -1,9 +1,9 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, Copy, Check, ChevronLeft, Trash2 } from "lucide-react";
+import { Loader2, Copy, Check, ChevronLeft, Trash2, Mic, MicOff } from "lucide-react";
 import { api, type NightOut, type Participant } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
@@ -95,6 +95,9 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
   const [topupNeeded, setTopupNeeded] = useState(false);
   const [spendLoading, setSpendLoading] = useState(false);
   const [spendForm, setSpendForm] = useState({ amount: "", description: "" });
+  const [sttActive, setSttActive] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sttRef = useRef<any>(null);
 
   const load = () => {
     setLoading(true);
@@ -128,6 +131,39 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
       const detail = (e as { detail?: string })?.detail ?? "Failed to delete pool";
       alert(detail);
     }
+  }
+
+  function toggleSTT() {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) { alert("Speech recognition not supported in this browser."); return; }
+
+    if (sttActive) {
+      sttRef.current?.stop();
+      setSttActive(false);
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec: any = new SR();
+    rec.lang = "en-US";
+    rec.continuous = false;
+    rec.interimResults = false;
+    sttRef.current = rec;
+
+    rec.onresult = (e: SpeechRecognitionEvent) => {
+      const text = e.results[0]?.[0]?.transcript ?? "";
+      setSpendForm((f) => ({
+        ...f,
+        description: f.description ? `${f.description} ${text}` : text,
+      }));
+      setSttActive(false);
+    };
+    rec.onerror = () => setSttActive(false);
+    rec.onend = () => setSttActive(false);
+
+    rec.start();
+    setSttActive(true);
   }
 
   async function recordSpend(e: React.FormEvent) {
@@ -314,6 +350,29 @@ export default function NightPage({ params }: { params: Promise<{ id: string }> 
                 onChange={(e) => setSpendForm((f) => ({ ...f, description: e.target.value }))}
                 className="wire-input flex-1"
               />
+            </div>
+            {/* STT row */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleSTT}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-semibold transition-colors flex-shrink-0"
+                style={{
+                  backgroundColor: sttActive ? "#E6394620" : "#2A2A2A",
+                  color: sttActive ? "#E63946" : "#7A7A7A",
+                  border: sttActive ? "1px solid #E6394640" : "1px solid #333",
+                }}
+              >
+                {sttActive ? (
+                  <MicOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5" />
+                )}
+                {sttActive ? "Stop" : "Dictate"}
+              </button>
+              {sttActive && (
+                <span className="text-[11px] text-[#E63946] animate-pulse">● Listening…</span>
+              )}
             </div>
             <button
               type="submit"

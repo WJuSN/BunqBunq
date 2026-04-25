@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, Plus, ChevronLeft, MapPin } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
+import { useUser } from "@/lib/user-context";
 import { formatCents, formatDate } from "@/lib/utils";
 import { WireAvatar } from "@/components/ui/wire";
 import { cn } from "@/lib/utils";
@@ -44,11 +45,12 @@ export default function PoolPage() {
   const [nights, setNights] = useState<NightOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [joinedEvents, setJoinedEvents] = useState<JoinedEvent[]>([]);
+  const { user } = useUser();
 
   useEffect(() => {
-    api.nightOuts.list().then(setNights).finally(() => setLoading(false));
+    api.nightOuts.list(user?.id).then(setNights).finally(() => setLoading(false));
     setJoinedEvents(getJoinedEvents());
-  }, []);
+  }, [user?.id]);
 
   const active = nights.filter((n) => !["done", "draft"].includes(n.status));
   const past   = nights.filter((n) => n.status === "done");

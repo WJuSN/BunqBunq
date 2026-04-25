@@ -6,6 +6,7 @@ import { Loader2, ChevronLeft, Send } from "lucide-react";
 import { api, type NightOut, type ChatMessage, type LedgerEntry } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { t } from "@/lib/toast";
+import { useUser } from "@/lib/user-context";
 
 const SENDER_KEY = "nightout_chat_name";
 
@@ -18,9 +19,18 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   const [sending, setSending] = useState(false);
   const [tab, setTab] = useState<"chat" | "money">("chat");
   const [message, setMessage] = useState("");
+  const { user } = useUser();
   const [senderName, setSenderName] = useState(() =>
     typeof window !== "undefined" ? localStorage.getItem(SENDER_KEY) ?? "" : ""
   );
+
+  // If a user is logged in and no sender name is set yet, use the logged-in user's name
+  useEffect(() => {
+    if (user && !senderName) {
+      setSenderName(user.name);
+      if (typeof window !== "undefined") localStorage.setItem(SENDER_KEY, user.name);
+    }
+  }, [user, senderName]);
   const [showNamePrompt, setShowNamePrompt] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -88,7 +98,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   );
 
   return (
-    <div className="flex flex-col bg-black min-h-dvh text-white">
+    <div className="flex flex-col bg-black h-full text-white" style={{ minHeight: 0 }}>
       <div className="h-11" />
       <header className="px-4 flex items-center gap-3 h-12 flex-shrink-0">
         <Link href={`/night/${id}`} className="w-8 h-8 flex items-center justify-center flex-shrink-0">

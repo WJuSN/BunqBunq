@@ -31,6 +31,10 @@ from services.bunq_client import (
     discover_account,
     probe_credentials,
     bunq_client,
+    connect_sandbox_user,
+    get_user_context,
+    SANDBOX_USER_KEYS,
+    SANDBOX_USER_PHONES,
 )
 
 log = logging.getLogger(__name__)
@@ -132,12 +136,51 @@ async def sandbox_api_connect():
 
 # ── New: account details & sandbox helpers ─────────────────────────────────────
 
+@router.post("/connect-user")
+async def connect_user(user_id: str):
+    """
+    Sandbox only: connect a specific sandbox user by their app user_id (e.g. 'demo_arhan').
+    Creates a Bunq session using their hardcoded sandbox API key and discovers their account.
+    """
+    if settings.bunq_environment != "SANDBOX":
+        raise HTTPException(403, "Only available in SANDBOX mode")
+    if user_id not in SANDBOX_USER_KEYS:
+        raise HTTPException(400, f"Unknown sandbox user: {user_id}. Valid: {list(SANDBOX_USER_KEYS)}")
+
+    ctx = await connect_sandbox_user(user_id)
+    if not ctx:
+        raise HTTPException(502, f"Could not create Bunq session for {user_id} — check backend logs")
+
+    return {
+        "status": "connected",
+        "app_user_id": user_id,
+        "phone": SANDBOX_USER_PHONES.get(user_id),
+        "bunq_user_id": ctx.get("user_id"),
+        "iban": ctx.get("iban"),
+        "balance_str": ctx.get("balance_str"),
+        "balance_cents": ctx.get("balance_cents"),
+        "display_name": ctx.get("display_name"),
+    }
+
+
 @router.get("/accounts")
-async def get_accounts():
+async def get_accounts(user_id: str | None = None):
     """
-    Return the discovered Bunq account context after OAuth.
-    If not yet discovered, attempt discovery now with the stored token.
+    Return the discovered Bunq account context.
+    If user_id is provided (e.g. 'demo_arhan'), return that sandbox user's account.
+    Otherwise fall back to the OAuth organiser account.
     """
+    # Per-user path for sandbox personas
+    if user_id:
+        ctx = get_user_context(user_id)
+        if not ctx and user_id in SANDBOX_USER_KEYS:
+            # Auto-connect if not yet connected this session
+            ctx = await connect_sandbox_user(user_id)
+        if ctx:
+            return {"accounts": [dict(ctx)]}
+        return {"accounts": [], "message": f"User '{user_id}' not connected — call POST /api/bunq/connect-user first"}
+
+    # Original single-user / OAuth organiser path
     token = _get_token()
     if not token:
         return {"accounts": [], "message": "No OAuth token — connect via /api/bunq/connect first"}
@@ -146,7 +189,6 @@ async def get_accounts():
         await discover_account(token)
 
     if _bunq_context:
-        # Refresh balance from API
         try:
             balance_cents = await bunq_client.get_balance_cents()
             _bunq_context["balance_cents"] = balance_cents
@@ -159,8 +201,56 @@ async def get_accounts():
 
 
 @router.get("/payments")
-async def list_payments(count: int = 20):
+async def list_payments(count: int = 20, user_id: str | None = None):
     """Return the most recent payments from the connected Bunq account."""
+    if user_id:
+        from services.bunq_client import _user_contexts, _session_cache
+        import httpx as _httpx
+        ctx = get_user_context(user_id)
+        if not ctx and user_id in SANDBOX_USER_KEYS:
+            ctx = await connect_sandbox_user(user_id)
+        if not ctx:
+            return {"payments": [], "message": f"User '{user_id}' not connected"}
+        session_token = ctx.get("session_token") or _session_cache.get(user_id, {}).get("token")
+        if not session_token:
+            return {"payments": [], "message": "No session token for user"}
+        from services.bunq_client import _urls, _auth_headers_for
+        base = _urls()["api"]
+        uid = ctx["user_id"]
+        aid = ctx["account_id"]
+        try:
+            async with _httpx.AsyncClient() as client:
+                r = await client.get(
+                    f"{base}/user/{uid}/monetary-account/{aid}/payment",
+                    params={"count": count},
+                    headers=_auth_headers_for(session_token),
+                    timeout=15,
+                )
+                r.raise_for_status()
+            payments = []
+            for entry in r.json().get("Response", []):
+                p = entry.get("Payment")
+                if not p:
+                    continue
+                payments.append({
+                    "id": str(p.get("id", "")),
+                    "amount_cents": int(float(p.get("amount", {}).get("value", "0")) * 100),
+                    "currency": p.get("amount", {}).get("currency", "EUR"),
+                    "description": p.get("description", ""),
+                    "type": p.get("type", ""),
+                    "created_at": p.get("created", ""),
+                    "counterparty_name": p.get("counterparty_alias", {}).get("display_name", ""),
+                    "counterparty_iban": next(
+                        (a["value"] for a in p.get("counterparty_alias", {}).get("alias", []) if a.get("type") == "IBAN"),
+                        None,
+                    ),
+                })
+            return {"payments": payments}
+        except Exception as exc:
+            log.warning("list_payments for %s failed: %s", user_id, exc)
+            return {"payments": [], "message": str(exc)}
+
+    # Original organiser path
     token = _get_token()
     if not token:
         return {"payments": [], "message": "Not connected"}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Loader2, ChevronLeft } from "lucide-react";
 import { api, type NightOut } from "@/lib/api";
 import { getOrCreateUserId } from "@/lib/user";
+import { useUser } from "@/lib/user-context";
 import { formatCents } from "@/lib/utils";
 import { t } from "@/lib/toast";
 import { PageTransition } from "@/components/motion/page-transition";
@@ -14,6 +15,7 @@ const VIBES = ["dinner", "cocktails", "bar", "dancing", "club", "chill", "live m
 
 export default function JoinPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const { user } = useUser();
   const [night, setNight] = useState<NightOut | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{
@@ -43,6 +45,11 @@ export default function JoinPage({ params }: { params: Promise<{ id: string }> }
     location: "",
     dietary: "",
   });
+
+  // Pre-fill name from logged-in sandbox user
+  useEffect(() => {
+    if (user) setForm((f) => ({ ...f, name: f.name || user.name, user_id: f.user_id || user.id }));
+  }, [user]);
 
   useEffect(() => {
     api.nightOuts.get(id).then(setNight).catch(() => null);

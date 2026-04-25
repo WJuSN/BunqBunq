@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronRight,
@@ -15,6 +15,8 @@ import {
 import { cn, formatCents } from "@/lib/utils";
 import { api, type NightOut, type LedgerEntry } from "@/lib/api";
 import { transactions as mockTransactions } from "@/lib/mock-data";
+import { useMeme } from "@/components/meme-popup";
+import { useUser } from "@/lib/user-context";
 
 type BunqPayment = {
   id: string;
@@ -130,24 +132,23 @@ export default function HomeScreen() {
   const [nightOuts, setNightOuts] = useState<NightOut[]>([]);
   const [poolTxns, setPoolTxns] = useState<PoolTxn[]>([]);
   const [bunqPayments, setBunqPayments] = useState<BunqPayment[]>([]);
+  const { showMeme } = useMeme();
+  const { user } = useUser();
+  const memeTriggered = useRef(false);
 
   useEffect(() => {
-    const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-    // Bunq account balance
-    fetch(`${BASE}/api/bunq/accounts`)
-      .then(r => r.json())
+    // Bunq account balance — scoped to the logged-in sandbox user
+    api.bunq.accounts(user?.id)
       .then(d => setBunqAccounts(d.accounts ?? []))
       .catch(() => null);
 
-    // Real Bunq payment history
-    fetch(`${BASE}/api/bunq/payments?count=10`)
-      .then(r => r.json())
+    // Real Bunq payment history — scoped to the logged-in sandbox user
+    api.bunq.payments(10, user?.id)
       .then(d => setBunqPayments(d.payments ?? []))
       .catch(() => null);
 
-    // Night outs + ledger entries
-    api.nightOuts.list().then(async (nights) => {
+    // Night outs + ledger entries — scoped to the logged-in user
+    api.nightOuts.list(user?.id).then(async (nights) => {
       setNightOuts(nights);
 
       const active = nights.filter(n => ["collecting", "planning", "confirmed", "active"].includes(n.status));
@@ -201,7 +202,68 @@ export default function HomeScreen() {
       });
       setPoolTxns(allTxns);
     }).catch(() => null);
-  }, []);
+  }, [user?.id]);
+
+  // ── Meme agent trigger ───────────────────────────────────────────────────────
+  // Fires once after boot screen finishes (~4 s). Picks the most relevant
+  // financial event from loaded data and fetches a GIF via the meme agent.
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (memeTriggered.current) return;
+      memeTriggered.current = true;
+
+      // Build candidate events from whatever data we have
+      type Candidate = { type: string; context: Record<string, string> };
+      const candidates: Candidate[] = [];
+
+      const acc = bunqAccounts[0];
+      if (acc && acc.balance_cents < 5000) {
+        candidates.push({ type: "low_balance", context: { balance: formatCents(acc.balance_cents) } });
+      }
+
+      const recentIn = bunqPayments.find((p) => p.amount_cents > 0);
+      if (recentIn) {
+        candidates.push({
+          type: "cash_in",
+          context: { amount: formatCents(recentIn.amount_cents), from: recentIn.counterparty_name || "someone" },
+        });
+      }
+
+      const recentOut = bunqPayments.find((p) => p.amount_cents < -1000);
+      if (recentOut) {
+        candidates.push({
+          type: "cash_out",
+          context: { amount: formatCents(Math.abs(recentOut.amount_cents)), merchant: recentOut.counterparty_name || "a merchant" },
+        });
+      }
+
+      const activeNight = nightOuts.find((n) => ["collecting", "planning", "active"].includes(n.status));
+      if (activeNight) {
+        candidates.push({ type: "night_out", context: { title: activeNight.title } });
+      }
+
+      const inflow = poolTxns.find((t) => t.kind === "inflow");
+      if (inflow) {
+        candidates.push({ type: "pool_inflow", context: { amount: formatCents(inflow.amount_cents), pool: inflow.nightTitle } });
+      }
+
+      // Always have a fallback so demos always show something
+      if (candidates.length === 0) {
+        candidates.push({ type: "night_out", context: {} });
+      }
+
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+
+      try {
+        const result = await api.meme.suggest(pick.type, pick.context);
+        showMeme(result);
+      } catch {
+        // Silently skip if the meme agent is unavailable
+      }
+    }, 4500); // wait for boot screen to finish
+
+    return () => clearTimeout(timer);
+  }, [bunqAccounts, bunqPayments, nightOuts, poolTxns, showMeme]);
 
   const bunqAcc = bunqAccounts[0];
   const totalPoolBalance = nightOuts.reduce((s, n) => s + n.pool_balance_cents, 0);
@@ -218,9 +280,15 @@ export default function HomeScreen() {
 
       {/* Header */}
       <header className="px-4 flex items-center justify-between h-12 mb-1">
-        <Link href="/profile">
-          <div className="w-10 h-10 rounded-full overflow-hidden bg-[#2A2A2A] flex items-center justify-center text-[22px] select-none">
-            🐜
+        <Link href="/login" title="Switch user">
+          <div
+            className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-[22px] select-none"
+            style={{
+              background: user ? `${user.accent}20` : "#2A2A2A",
+              border: user ? `1.5px solid ${user.accent}50` : "1.5px solid #333",
+            }}
+          >
+            {user ? user.emoji : "🐜"}
           </div>
         </Link>
         <div className="flex items-center gap-3">

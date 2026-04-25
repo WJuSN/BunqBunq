@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # SQS webhook queue URL (leave blank to process synchronously)
     aws_sqs_webhook_url: str = ""
 
+    # GIPHY — meme agent
+    giphy_api_key: str = "uRtmwBweI5jgME9fzmOXbScaWawu6Gsw"
+
     default_contribution_cents: int = 2000
     default_low_balance_threshold_cents: int = 500
 
