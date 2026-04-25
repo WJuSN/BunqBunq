@@ -1,16 +1,20 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, ChevronLeft, ThumbsUp, ThumbsDown, ChevronDown, ChevronUp } from "lucide-react";
-import { api, type Plan, type PlanEvent } from "@/lib/api";
+import { Loader2, ChevronLeft, ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
+import { api, type Plan, type PlanEvent, type VoiceResponse } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { t } from "@/lib/toast";
 import { PageTransition } from "@/components/motion/page-transition";
 import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
 
 type Vote = "up" | "down" | null;
+type VoiceState = "idle" | "recording" | "processing" | "done" | "error";
+type TtsState = "idle" | "loading" | "playing" | "error";
+
+// ── MapSketch ─────────────────────────────────────────────────────────────────
 
 function MapSketch({ events }: { events: PlanEvent[] }) {
   const count = Math.min(events.length, 5);
@@ -53,24 +57,137 @@ function MapSketch({ events }: { events: PlanEvent[] }) {
   );
 }
 
+// ── Browser TTS helpers ───────────────────────────────────────────────────────
+
+function pickBestVoice(): SpeechSynthesisVoice | null {
+  const voices = window.speechSynthesis.getVoices();
+  return (
+    voices.find((v) => v.lang.startsWith("en") && /Samantha|Karen|Moira|Daniel|Rishi/.test(v.name)) ??
+    voices.find((v) => v.lang.startsWith("en") && !v.name.toLowerCase().includes("google")) ??
+    voices.find((v) => v.lang.startsWith("en")) ??
+    voices[0] ??
+    null
+  );
+}
+
+function speakBrowser(text: string, onEnd: () => void, onError: () => void) {
+  if (!window.speechSynthesis) { onError(); return; }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 0.92;
+  utterance.pitch = 1.0;
+  const voice = pickBestVoice();
+  if (voice) utterance.voice = voice;
+  utterance.onend = onEnd;
+  utterance.onerror = onError;
+  window.speechSynthesis.speak(utterance);
+}
+
+async function playVoiceResponse(
+  result: VoiceResponse,
+  audioRef: React.MutableRefObject<HTMLAudioElement | null>,
+  onPlaying: () => void,
+  onEnd: () => void,
+  onError: () => void,
+) {
+  if (result.use_browser_fallback && result.summary_text) {
+    onPlaying();
+    speakBrowser(result.summary_text, onEnd, onError);
+  } else if (result.audio_base64 && result.content_type) {
+    const audio = new Audio(`data:${result.content_type};base64,${result.audio_base64}`);
+    audioRef.current = audio;
+    audio.onended = onEnd;
+    audio.onerror = onError;
+    await audio.play();
+    onPlaying();
+  } else {
+    onError();
+  }
+}
+
+// ── SpeakButton ───────────────────────────────────────────────────────────────
+
+function SpeakButton({ fetcher, size = "sm" }: {
+  fetcher: () => Promise<VoiceResponse>;
+  size?: "sm" | "md";
+}) {
+  const [state, setState] = useState<TtsState>("idle");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  async function toggle() {
+    if (state === "playing") {
+      audioRef.current?.pause();
+      window.speechSynthesis?.cancel();
+      setState("idle");
+      return;
+    }
+    setState("loading");
+    try {
+      const result = await fetcher();
+      await playVoiceResponse(
+        result,
+        audioRef,
+        () => setState("playing"),
+        () => setState("idle"),
+        () => setState("error"),
+      );
+    } catch {
+      setState("error");
+    }
+  }
+
+  const dim = size === "sm" ? "w-8 h-8" : "w-9 h-9";
+  const iconCls = size === "sm" ? "w-3.5 h-3.5" : "w-4 h-4";
+  const bg = state === "playing" ? "#E07800" : state === "error" ? "#2C2C2E" : "transparent";
+  const border = state === "error" ? "#444" : state === "playing" ? "#E07800" : "#2CC26360";
+
+  return (
+    <button
+      onClick={toggle}
+      disabled={state === "loading"}
+      className={`flex-shrink-0 ${dim} rounded-full flex items-center justify-center active:opacity-70 transition-opacity disabled:opacity-40`}
+      style={{ backgroundColor: bg, border: `1.5px solid ${border}` }}
+      title={state === "playing" ? "Stop" : "Listen"}
+    >
+      {state === "loading" ? (
+        <Loader2 className={`${iconCls} animate-spin`} style={{ color: "#2CC263" }} />
+      ) : state === "playing" ? (
+        <VolumeX className={`${iconCls} text-white`} strokeWidth={2} />
+      ) : (
+        <Volume2 className={iconCls} style={{ color: "#2CC263" }} strokeWidth={2} />
+      )}
+    </button>
+  );
+}
+
+// ── EventCard ─────────────────────────────────────────────────────────────────
+
 function EventCard({
   event,
   index,
   vote,
   onVote,
+  nightId,
 }: {
-  event: PlanEvent;
+  event: PlanEvent & { speakable_text?: string };
   index: number;
   vote: Vote;
   onVote: (v: Vote) => void;
+  nightId: string;
 }) {
   return (
     <div className="py-3 border-b border-[#2C2C2E] last:border-0">
       <div className="flex justify-between items-start gap-2">
         <div className="flex-1 min-w-0">
-          <p className="text-white font-bold text-[15px] leading-snug">
-            {String.fromCharCode(9312 + index)} {event.venue_name}
-          </p>
+          <div className="flex items-center gap-2 mb-0.5">
+            <p className="text-white font-bold text-[15px] leading-snug">
+              {String.fromCharCode(9312 + index)} {event.venue_name}
+            </p>
+            <SpeakButton
+              fetcher={() => api.voice.eventAudio(nightId, event.order ?? index)}
+              size="sm"
+            />
+          </div>
           <p className="text-[#7A7A7A] text-[12px] mt-0.5">
             {event.time} · {event.venue_type} · {event.address}
           </p>
@@ -145,6 +262,8 @@ function EventCard({
   );
 }
 
+// ── PlanPage ──────────────────────────────────────────────────────────────────
+
 export default function PlanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
@@ -157,6 +276,14 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
   const [form, setForm] = useState({ city: "Amsterdam", extra_notes: "" });
   const [showRegenerate, setShowRegenerate] = useState(false);
   const [votes, setVotes] = useState<Record<number, Vote>>({});
+
+  // Voice recording state
+  const [voiceState, setVoiceState] = useState<VoiceState>("idle");
+  const [voiceError, setVoiceError] = useState("");
+  const [interimText, setInterimText] = useState("");
+  const recognitionRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
     api.nightOuts
@@ -202,6 +329,102 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
       t.planFailed();
     } finally {
       setGenerating(false);
+    }
+  }
+
+  // ── Voice recording ──────────────────────────────────────────────────────────
+  // Primary path: browser SpeechRecognition (instant, no backend round-trip).
+  // Fallback: MediaRecorder → backend batch transcription.
+
+  function startRecording() {
+    setVoiceError("");
+    setInterimText("");
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (SR) {
+      const recognition = new SR();
+      recognition.lang = "en-US";
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      let accumulated = "";
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      recognition.onresult = (e: any) => {
+        let interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) {
+            accumulated += e.results[i][0].transcript + " ";
+          } else {
+            interim += e.results[i][0].transcript;
+          }
+        }
+        setInterimText(interim);
+        if (accumulated.trim()) {
+          setForm((f) => ({ ...f, extra_notes: accumulated.trim() }));
+        }
+      };
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      recognition.onerror = (e: any) => {
+        setVoiceState("error");
+        setVoiceError(e.error === "not-allowed" ? "Microphone access denied" : "Speech recognition failed");
+        setInterimText("");
+        recognitionRef.current = null;
+      };
+
+      recognition.onend = () => {
+        setInterimText("");
+        recognitionRef.current = null;
+        setVoiceState(accumulated.trim() ? "done" : "idle");
+      };
+
+      recognition.start();
+      recognitionRef.current = recognition;
+      setVoiceState("recording");
+      return;
+    }
+
+    // ── MediaRecorder fallback ────────────────────────────────────────────────
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+      chunksRef.current = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      recorder.onstop = handleRecordingStop;
+      recorderRef.current = recorder;
+      recorder.start();
+      setVoiceState("recording");
+    }).catch(() => {
+      setVoiceState("error");
+      setVoiceError("Microphone access denied");
+    });
+  }
+
+  function stopRecording() {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
+    recorderRef.current?.stop();
+    recorderRef.current?.stream.getTracks().forEach((t) => t.stop());
+    setVoiceState("processing");
+  }
+
+  async function handleRecordingStop() {
+    const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+    try {
+      const result = await api.voice.transcribe(id, blob);
+      if (result.transcript) {
+        setForm((f) => ({ ...f, extra_notes: result.transcript! }));
+        setVoiceState("done");
+      } else {
+        setVoiceState("error");
+        setVoiceError("Could not transcribe audio");
+      }
+    } catch {
+      setVoiceState("error");
+      setVoiceError("Transcription failed");
     }
   }
 
@@ -253,15 +476,21 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
         {/* Plan content */}
         {!loading && plan && (
           <>
+            {/* Plan summary card with listen button */}
             <div
               className="rounded-2xl p-4"
               style={{ background: "#1B4D35", border: "1px solid #2CC26330" }}
             >
-              <p className="text-white font-black text-[20px] leading-snug">{plan.title}</p>
-              <p className="text-[13px] mt-0.5" style={{ color: "#66D490" }}>{plan.city}</p>
-              {plan.highlights && (
-                <p className="text-[13px] text-[#7A7A7A] mt-2 leading-snug">{plan.highlights}</p>
-              )}
+              <div className="flex items-start gap-3">
+                <div className="flex-1 min-w-0">
+                  <p className="text-white font-black text-[20px] leading-snug">{plan.title}</p>
+                  <p className="text-[13px] mt-0.5" style={{ color: "#66D490" }}>{plan.city}</p>
+                  {plan.highlights && (
+                    <p className="text-[13px] text-[#7A7A7A] mt-2 leading-snug">{plan.highlights}</p>
+                  )}
+                </div>
+                <SpeakButton fetcher={() => api.voice.summaryAudio(id)} size="md" />
+              </div>
               <div className="h-px bg-[#2CC26330] my-3" />
               <div className="flex justify-between items-center">
                 <span className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider">Est. total pp</span>
@@ -271,7 +500,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
               </div>
             </div>
 
-            {/* Itinerary with voting */}
+            {/* Itinerary with voting + per-event listen buttons */}
             {sortedEvents.length > 0 && (
               <div className="bg-[#1C1C1E] rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-1">
@@ -287,14 +516,28 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 {sortedEvents.map((event, i) => (
                   <FadeItem key={i}>
                   <EventCard
-                    event={event}
+                    event={event as PlanEvent & { speakable_text?: string }}
                     index={i}
                     vote={votes[i] ?? null}
                     onVote={(v) => setVote(i, v)}
+                    nightId={id}
                   />
                   </FadeItem>
                 ))}
                 </FadeList>
+              </div>
+            )}
+
+            {/* Booking links */}
+            {plan.booking_links && plan.booking_links.length > 0 && (
+              <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
+                <p className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider mb-3">Booking links</p>
+                {plan.booking_links.map((link, i) => (
+                  <a key={i} href={link} target="_blank" rel="noopener noreferrer"
+                    className="block text-[12px] mb-1.5 break-all" style={{ color: "#4A8FF5" }}>
+                    ↗ {link}
+                  </a>
+                ))}
               </div>
             )}
 
@@ -341,12 +584,48 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 placeholder="Amsterdam"
               />
               <label className="text-[11px] font-semibold text-[#7A7A7A] uppercase tracking-wider block mb-2">Extra notes</label>
-              <input
-                className="wire-input"
-                value={form.extra_notes}
-                onChange={(e) => setForm((f) => ({ ...f, extra_notes: e.target.value }))}
-                placeholder="e.g. avoid clubs, prefer outdoor"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  className="wire-input flex-1"
+                  value={form.extra_notes}
+                  onChange={(e) => setForm((f) => ({ ...f, extra_notes: e.target.value }))}
+                  placeholder="e.g. avoid clubs, prefer outdoor"
+                />
+                {/* Mic button — dictate notes via voice */}
+                <button
+                  onClick={voiceState === "recording" ? stopRecording : startRecording}
+                  disabled={voiceState === "processing"}
+                  className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center active:opacity-70 transition-all disabled:opacity-40"
+                  style={{
+                    backgroundColor: voiceState === "recording" ? "#E0780020" : "#1C1C1E",
+                    border: `1.5px solid ${voiceState === "recording" ? "#E07800" : voiceState === "error" ? "#444" : "#4A8FF5"}`,
+                  }}
+                  title={voiceState === "recording" ? "Stop recording" : "Dictate notes"}
+                >
+                  {voiceState === "processing" ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#4A8FF5]" />
+                  ) : voiceState === "recording" ? (
+                    <MicOff className="w-4 h-4" style={{ color: "#E07800" }} strokeWidth={2} />
+                  ) : (
+                    <Mic className="w-4 h-4 text-[#4A8FF5]" strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+              {voiceState === "recording" && !interimText && (
+                <p className="text-[11px] mt-1.5 font-semibold" style={{ color: "#E07800" }}>● Recording… tap mic to stop</p>
+              )}
+              {voiceState === "recording" && interimText && (
+                <p className="text-[11px] mt-1.5 italic text-[#7A7A7A]">{interimText}</p>
+              )}
+              {voiceState === "processing" && (
+                <p className="text-[11px] mt-1.5 text-[#7A7A7A]">Transcribing…</p>
+              )}
+              {voiceState === "done" && (
+                <p className="text-[11px] mt-1.5 font-semibold" style={{ color: "#2CC263" }}>✓ Transcript added to notes</p>
+              )}
+              {voiceState === "error" && voiceError && (
+                <p className="text-[11px] mt-1.5" style={{ color: "#E07800" }}>{voiceError}</p>
+              )}
               {error && <p className="text-[12px] mt-2" style={{ color: "#E07800" }}>{error}</p>}
             </div>
 
@@ -370,7 +649,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
               <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
                 <p className="text-[13px] text-[#7A7A7A] leading-snug">
                   Planner reads everyone&apos;s prefs (location + vibes) then picks 3 venues via AI.
-                  Budget is drawn from the pool.
+                  Budget is drawn from the pool. Voice notes are included in the AI instructions.
                 </p>
               </div>
             )}

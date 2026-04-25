@@ -286,6 +286,33 @@ export default function HomeScreen() {
         </div>
       </div>
 
+      {/* Afterglow Card */}
+      <div className="px-4 mb-4">
+        <Link href="/afterglow">
+          <div
+            className="rounded-2xl p-5 flex items-center gap-4 active:opacity-80 transition-opacity"
+            style={{ background: "linear-gradient(135deg, #1a0033 0%, #0a001a 100%)", border: "1px solid #a78bfa30" }}
+          >
+            <div
+              className="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl flex-shrink-0"
+              style={{ background: "linear-gradient(135deg, #4c1d95, #1e0040)" }}
+            >
+              ✦
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white font-bold text-[16px] leading-snug">Afterglow</p>
+              <p className="text-[13px] mt-0.5" style={{ color: "#a78bfa" }}>Your year in friends, funds, and questionable decisions.</p>
+            </div>
+            <div
+              className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: "#a78bfa" }}
+            >
+              <ChevronRight className="w-5 h-5 text-white" strokeWidth={2.5} />
+            </div>
+          </div>
+        </Link>
+      </div>
+
       {/* Night Out Pool Card */}
       <div className="px-4 mb-5">
         <Link href="/pool">

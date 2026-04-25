@@ -8,6 +8,7 @@ without exposing provider keys to the browser.
 
 import json
 import logging
+import re
 from typing import Any
 
 import anthropic
@@ -111,7 +112,6 @@ def _mock_parse_receipt(text: str) -> list[dict]:
         if not line:
             continue
         # Look for a number that looks like a price
-        import re
         m = re.search(r"(\d+[.,]\d{2})", line)
         if m:
             amount_str = m.group(1).replace(",", ".")
@@ -177,6 +177,152 @@ async def _run_agent_loop(
     return "Agent reached iteration limit."
 
 
+# ── Speakable text enrichment (via orchestrator) ──────────────────────────────
+
+async def _enrich_with_speakable(plan: dict) -> dict:
+    """
+    Ask Claude to generate clean speakable_text for the plan summary and each
+    event. Uses the existing _run_agent_loop so all AI calls flow through the
+    same orchestrator. Gracefully falls back to deterministic text on failure.
+    """
+    events = plan.get("events", [])
+    city = plan.get("city", "")
+    total_eur = plan.get("estimated_total_per_person_cents", 0) / 100
+    highlights = plan.get("highlights", "")
+
+    events_lines = "\n".join(
+        f"event_{i}: {e.get('venue_name', '')} at {e.get('time', '')}, "
+        f"about {e.get('estimated_spend_pp_cents', 0) // 100} euros pp. "
+        f"Notes: {e.get('notes', '') or 'none'}"
+        for i, e in enumerate(events)
+    )
+
+    system = (
+        "You write short natural-sounding spoken lines for a TTS voice assistant inside a "
+        "night-out planning app. Rules: no emojis, no markdown, no bullet symbols, no labels "
+        "like 'Event 1:' or venue-type prefixes, no UI jargon. Fluent conversational English "
+        "only. Keep each item under 25 words. Return strict JSON only — no fences, no extra keys."
+    )
+    user_msg = (
+        f"City: {city}. Estimated total: about {total_eur:.0f} euros per person.\n"
+        f"Highlights: {highlights}\n"
+        f"Events:\n{events_lines}\n\n"
+        'Return JSON: {"plan_speakable": "2 sentence natural overview of the whole evening", '
+        '"event_speakables": ["one spoken sentence per event, in the same order as listed"]}'
+    )
+
+    raw = await _run_agent_loop(
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+        tools=[],
+        max_iterations=2,
+    )
+
+    try:
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        if m:
+            data = json.loads(m.group(0))
+            plan["speakable_text"] = data.get("plan_speakable", "")
+            speakables = data.get("event_speakables", [])
+            for i, ev in enumerate(events):
+                ev["speakable_text"] = speakables[i] if i < len(speakables) else _event_fallback(ev)
+            return plan
+    except (json.JSONDecodeError, KeyError, IndexError):
+        pass
+
+    # Deterministic fallback — no extra Claude call
+    plan.setdefault("speakable_text", f"Tonight in {city}, estimated {total_eur:.0f} euros per person.")
+    for ev in events:
+        ev.setdefault("speakable_text", _event_fallback(ev))
+    return plan
+
+
+def _event_fallback(ev: dict) -> str:
+    return f"Head to {ev.get('venue_name', 'the venue')} at {ev.get('time', 'the scheduled time')}."
+
+
+async def generate_receipt_speakable_text(receipt_data: dict, participant_names: list[str]) -> str:
+    """
+    Generate a clean spoken summary for a parsed receipt via the orchestrator.
+    Returns a plain-English string ready to send to TTS.
+    """
+    total_eur = receipt_data.get("total_cents", 0) / 100
+    n = len(participant_names) or 1
+    per_person = total_eur / n
+    items = receipt_data.get("line_items", [])[:3]
+    items_desc = ", ".join(
+        f"{it.get('description', 'item')} at {it.get('amount_cents', 0) / 100:.2f} euros"
+        for it in items
+    )
+
+    system = (
+        "You write brief 2-3 sentence spoken summaries of receipt analyses for a group spending app. "
+        "Plain conversational English only - no emojis, no markdown, no labels. "
+        "Return only the spoken text, nothing else."
+    )
+    user_msg = (
+        f"Receipt total: {total_eur:.2f} euros split among {n} people "
+        f"(about {per_person:.2f} euros each).\n"
+        f"Key items: {items_desc or 'various items'}.\n\n"
+        "Write a natural spoken summary of what the receipt contained and how it splits per person."
+    )
+
+    raw = await _run_agent_loop(
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+        tools=[],
+        max_iterations=1,
+    )
+    return raw.strip()
+
+
+async def generate_afterglow_copy(safe_metrics: dict, privacy: dict, year: int) -> dict:
+    """
+    data_analysis_agent — copy generation step.
+
+    Called after deterministic metrics are computed. Receives only pre-verified
+    numbers and turns them into funny captions. Never invents facts.
+    """
+    system = (
+        "You are the copywriter for Afterglow, a playful yearly social-financial recap "
+        "inside a group night-out banking app. Turn verified metrics into funny, concise, "
+        "shareable captions. Never invent facts, amounts, people, or venues. "
+        "Keep captions under 20 words each. Do not assert romantic relationships. "
+        "Return strict JSON only — no markdown fences."
+    )
+    user_msg = (
+        f"Verified metrics for {year}:\n{json.dumps(safe_metrics, indent=2)}\n\n"
+        "Return JSON with keys:\n"
+        "- headline: one punchy string (e.g. 'Your 2025 Afterglow')\n"
+        "- subtitle: one string\n"
+        "- card_captions: object mapping card_id to a short caption. "
+        "IDs: intro, total_nights, total_pooled, best_friend, duo, personality, "
+        "danger_hour, chaos_night, top_venue, prediction\n"
+        "- prediction: one playful sentence about next year\n"
+        "- roast_summary: two-sentence roast\n"
+        "- wholesome_summary: two-sentence wholesome version"
+    )
+
+    raw = await _run_agent_loop(
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+        tools=[],
+    )
+
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    # Strip accidental markdown fences
+    match = re.search(r"\{.*\}", raw, re.DOTALL)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+    return {}
+
+
 # ── Public agent functions ────────────────────────────────────────────────────
 
 async def generate_plan(
@@ -236,16 +382,16 @@ async def generate_plan(
         tools=PLANNER_TOOLS,
     )
 
-    import re
     match = re.search(r"```json\s*(.*?)```", raw, re.DOTALL)
     if match:
         try:
-            return json.loads(match.group(1))
+            plan_dict = json.loads(match.group(1))
+            return await _enrich_with_speakable(plan_dict)
         except json.JSONDecodeError:
             pass
 
-    # Fallback: return raw as plan
-    return {
+    # Fallback: return raw as plan with deterministic speakable text
+    fallback = {
         "title": night_out_title,
         "city": city,
         "date": date,
@@ -253,6 +399,7 @@ async def generate_plan(
         "events": [],
         "highlights": raw,
     }
+    return await _enrich_with_speakable(fallback)
 
 
 async def parse_receipt_with_vision(
@@ -303,7 +450,6 @@ async def parse_receipt_with_vision(
     raw = resp.content[0].text if resp.content else ""
     log.info("Claude Vision receipt response: %s", raw[:200])
 
-    import re
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     if match:
         try:
@@ -334,15 +480,24 @@ async def parse_receipt_with_agent(ocr_text: str, participant_names: list[str]) 
         tools=SETTLEMENT_TOOLS,
     )
 
-    import re
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     if match:
         try:
-            return json.loads(match.group(0))
+            result = json.loads(match.group(0))
+            # Generate speakable summary through the orchestrator
+            try:
+                result["speakable_text"] = await generate_receipt_speakable_text(result, participant_names)
+            except Exception:
+                total_eur = result.get("total_cents", 0) / 100
+                result["speakable_text"] = (
+                    f"The receipt totals {total_eur:.2f} euros, "
+                    f"split among {len(participant_names) or 1} people."
+                )
+            return result
         except json.JSONDecodeError:
             pass
 
-    return {"line_items": [], "splits": {}, "total_cents": 0, "raw": raw}
+    return {"line_items": [], "splits": {}, "total_cents": 0, "raw": raw, "speakable_text": ""}
 
 
 async def chat_reply(night, user_message: str, sender_name: str) -> str:
@@ -433,7 +588,6 @@ async def compute_buffer_pct(user_id: str, historical_spend: list[dict]) -> floa
         tools=[],
     )
 
-    import re
     m = re.search(r"(\d+\.?\d*)", raw)
     if m:
         pct = float(m.group(1))

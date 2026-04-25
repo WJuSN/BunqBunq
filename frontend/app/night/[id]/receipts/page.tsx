@@ -2,12 +2,57 @@
 
 import { use, useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { Loader2, ChevronLeft } from "lucide-react";
-import { api, type Receipt } from "@/lib/api";
+import { Loader2, ChevronLeft, Volume2, VolumeX } from "lucide-react";
+import { api, type Receipt, type VoiceResponse } from "@/lib/api";
 import { formatCents } from "@/lib/utils";
 import { t } from "@/lib/toast";
 import { PageTransition } from "@/components/motion/page-transition";
 import { FadeList, FadeItem } from "@/components/motion/fade-stagger";
+
+type TtsState = "idle" | "loading" | "playing" | "error";
+
+// ── Browser TTS helpers ───────────────────────────────────────────────────────
+
+function pickBestVoice(): SpeechSynthesisVoice | null {
+  const voices = window.speechSynthesis.getVoices();
+  return (
+    voices.find((v) => v.lang.startsWith("en") && /Samantha|Karen|Moira|Daniel|Rishi/.test(v.name)) ??
+    voices.find((v) => v.lang.startsWith("en") && !v.name.toLowerCase().includes("google")) ??
+    voices.find((v) => v.lang.startsWith("en")) ??
+    voices[0] ??
+    null
+  );
+}
+
+async function playVoiceResponse(
+  result: VoiceResponse,
+  audioRef: React.MutableRefObject<HTMLAudioElement | null>,
+  onPlaying: () => void,
+  onEnd: () => void,
+  onError: () => void,
+) {
+  if (result.use_browser_fallback && result.summary_text) {
+    if (!window.speechSynthesis) { onError(); return; }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(result.summary_text);
+    utterance.rate = 0.92;
+    const voice = pickBestVoice();
+    if (voice) utterance.voice = voice;
+    utterance.onend = onEnd;
+    utterance.onerror = onError;
+    window.speechSynthesis.speak(utterance);
+    onPlaying();
+  } else if (result.audio_base64 && result.content_type) {
+    const audio = new Audio(`data:${result.content_type};base64,${result.audio_base64}`);
+    audioRef.current = audio;
+    audio.onended = onEnd;
+    audio.onerror = onError;
+    await audio.play();
+    onPlaying();
+  } else {
+    onError();
+  }
+}
 
 function ReceiptCard({
   receipt,
@@ -19,6 +64,8 @@ function ReceiptCard({
   onUpdate: () => void;
 }) {
   const [parsing, setParsing] = useState(false);
+  const [ttsState, setTtsState] = useState<TtsState>("idle");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   async function parseAI() {
     setParsing(true);
@@ -33,6 +80,28 @@ function ReceiptCard({
     }
   }
 
+  async function toggleListen() {
+    if (ttsState === "playing") {
+      audioRef.current?.pause();
+      window.speechSynthesis?.cancel();
+      setTtsState("idle");
+      return;
+    }
+    setTtsState("loading");
+    try {
+      const result = await api.voice.receiptAudio(nightId, receipt.id);
+      await playVoiceResponse(
+        result,
+        audioRef,
+        () => setTtsState("playing"),
+        () => setTtsState("idle"),
+        () => setTtsState("error"),
+      );
+    } catch {
+      setTtsState("error");
+    }
+  }
+
   return (
     <div className="bg-[#1C1C1E] rounded-2xl p-4">
       <div className="flex justify-between items-start mb-3">
@@ -40,9 +109,29 @@ function ReceiptCard({
           <p className="text-white font-bold text-[15px] leading-snug">{receipt.filename}</p>
           <p className="text-[#7A7A7A] text-[12px] mt-0.5">uploaded by {receipt.uploaded_by}</p>
         </div>
-        <div className="text-right flex-shrink-0 ml-2">
-          <p className="text-white font-bold text-[16px] tabular-nums">{formatCents(receipt.total_cents)}</p>
-          <p className="text-[#7A7A7A] text-[11px]">total</p>
+        <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+          <button
+            onClick={toggleListen}
+            disabled={ttsState === "loading"}
+            className="w-8 h-8 rounded-full flex items-center justify-center active:opacity-70 transition-opacity disabled:opacity-40"
+            style={{
+              backgroundColor: ttsState === "playing" ? "#E07800" : "transparent",
+              border: `1.5px solid ${ttsState === "playing" ? "#E07800" : ttsState === "error" ? "#444" : "#4A8FF560"}`,
+            }}
+            title={ttsState === "playing" ? "Stop" : "Listen to receipt summary"}
+          >
+            {ttsState === "loading" ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: "#4A8FF5" }} />
+            ) : ttsState === "playing" ? (
+              <VolumeX className="w-3.5 h-3.5 text-white" strokeWidth={2} />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" style={{ color: "#4A8FF5" }} strokeWidth={2} />
+            )}
+          </button>
+          <div className="text-right">
+            <p className="text-white font-bold text-[16px] tabular-nums">{formatCents(receipt.total_cents)}</p>
+            <p className="text-[#7A7A7A] text-[11px]">total</p>
+          </div>
         </div>
       </div>
 
@@ -60,6 +149,9 @@ function ReceiptCard({
               <span className="text-white font-bold tabular-nums">{formatCents(item.amount_cents)}</span>
             </div>
           ))}
+          {ttsState === "error" && (
+            <p className="text-[11px] mt-2" style={{ color: "#E07800" }}>Could not generate audio summary</p>
+          )}
         </div>
       ) : (
         <button
@@ -229,7 +321,7 @@ export default function ReceiptsPage({ params }: { params: Promise<{ id: string 
           <div className="bg-[#1C1C1E] rounded-2xl p-4 border border-dashed border-[#2C2C2E]">
             <p className="text-[13px] text-[#7A7A7A] leading-snug">
               Tap &quot;Parse with AI&quot; on any receipt to extract line items automatically.
-              Then tag which friends had what.
+              Then tap the speaker icon to hear a spoken summary.
             </p>
           </div>
         )}

@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 from config import settings
 from database import Base, engine
-from api import night_outs, participants, agents, receipts, webhooks, bunq_oauth, reservations, chat, dev
+from api import night_outs, participants, agents, receipts, webhooks, bunq_oauth, afterglow, reservations, chat, dev
 
 # Create tables on startup
 Base.metadata.create_all(bind=engine)
@@ -37,6 +37,7 @@ app.include_router(chat.router)
 app.include_router(receipts.router)
 app.include_router(webhooks.router)
 app.include_router(bunq_oauth.router)
+app.include_router(afterglow.router)
 app.include_router(reservations.router)
 app.include_router(dev.router)
 

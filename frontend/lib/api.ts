@@ -144,6 +144,67 @@ export type ChatMessage = {
   created_at: string;
 };
 
+// ── Afterglow ─────────────────────────────────────────────────────────────────
+
+export type AfterglowCard = {
+  id: string;
+  type: string;
+  title: string;
+  primary_value: string | null;
+  secondary_value: string | null;
+  caption: string;
+  confidence: number;
+  gradient: string;
+  accent: string;
+  source_metrics: Record<string, unknown>;
+};
+
+export type AfterglowSummary = {
+  total_nights: number;
+  total_confirmed_nights: number;
+  total_withdrawn_nights: number;
+  total_pooled: number;
+  total_spent: number;
+  total_refunded: number;
+  total_topups: number;
+  total_receipts_uploaded: number;
+  total_receipt_items_tagged: number;
+  unique_friends: number;
+  unique_venues: number;
+  cities: string[];
+  most_active_month: string;
+  favorite_day: string;
+};
+
+export type AfterglowPersonality = {
+  archetype: string;
+  score: number;
+  evidence: Record<string, unknown>;
+  caption: string;
+};
+
+export type AfterglowData = {
+  year: number;
+  user_id: string;
+  mode: string;
+  headline: string;
+  subtitle: string;
+  summary: AfterglowSummary;
+  cards: AfterglowCard[];
+  personalities: AfterglowPersonality[];
+  awards: unknown[];
+  friend_insights: unknown[];
+  ai_captions: Record<string, unknown>;
+  privacy: Record<string, boolean>;
+};
+
+export type VoiceResponse = {
+  audio_base64: string | null;
+  content_type?: string;
+  use_browser_fallback: boolean;
+  summary_text: string;
+};
+
 export const api = {
   bunq: {
     status: () => req<{ credentials_configured: boolean; token_present: boolean; account_discovered: boolean; auth_url: string | null }>("/api/bunq/status"),
@@ -225,6 +286,36 @@ export const api = {
         `/api/night-outs/${nightId}/reservations/${resId}/agent-message`,
         { method: "POST" },
       ),
+  },
+  afterglow: {
+    get: (year: number, userId = "demo_arhan", privacy: Record<string, boolean> = {}) => {
+      const params = new URLSearchParams({ user_id: userId, ...Object.fromEntries(Object.entries(privacy).map(([k, v]) => [k, String(v)])) });
+      return req<AfterglowData>(`/api/afterglow/${year}?${params}`);
+    },
+    generate: (year: number, userId = "demo_arhan") =>
+      req<AfterglowData>(`/api/afterglow/${year}/generate?user_id=${userId}`, { method: "POST" }),
+    group: (nightId: string, year: number) =>
+      req<AfterglowData>(`/api/afterglow/group/${nightId}/${year}`),
+  },
+  voice: {
+    transcribe: (nightId: string, audio: Blob) => {
+      const fd = new FormData();
+      fd.append("audio", audio, "recording.webm");
+      return req<{ transcript: string | null; use_browser_fallback: boolean }>(
+        `/api/night-outs/${nightId}/plan/transcribe`,
+        { method: "POST", body: fd },
+        true,
+      );
+    },
+    summaryAudio: (nightId: string) =>
+      req<VoiceResponse>(`/api/night-outs/${nightId}/plan/summary-audio`, { method: "POST" }),
+    eventAudio: (nightId: string, eventOrder: number) =>
+      req<VoiceResponse>(
+        `/api/night-outs/${nightId}/plan/event-audio`,
+        { method: "POST", body: JSON.stringify({ event_order: eventOrder }) },
+      ),
+    receiptAudio: (nightId: string, receiptId: string) =>
+      req<VoiceResponse>(`/api/night-outs/${nightId}/receipts/${receiptId}/audio`, { method: "POST" }),
   },
   receipts: {
     list: (nightId: string) =>

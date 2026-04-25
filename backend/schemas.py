@@ -169,6 +169,10 @@ class PlanRequest(BaseModel):
     extra_notes: str | None = None
 
 
+class EventAudioRequest(BaseModel):
+    event_order: int
+
+
 class SettlementRead(BaseModel):
     pool_balance_cents: int
     total_spent_cents: int

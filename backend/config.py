@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     # Optional dedicated API key for Amazon Location Service (Key param auth)
     aws_location_api_key: str = ""
 
+    # AWS Polly TTS configuration
+    # Good neural voices — en-US: Matthew, Joanna, Kendra, Salli, Joey
+    #                      en-GB: Amy, Emma, Brian
+    #                      nl-NL: Laura
+    # Note: "Danielle" requires Engine="long-form", not "neural"
+    aws_polly_voice_id: str = "Matthew"
+    aws_polly_engine: str = "neural"
+
     # SES email notifications (leave blank to disable)
     ses_from_email: str = ""
 
